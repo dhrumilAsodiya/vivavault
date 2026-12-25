@@ -1,0 +1,159 @@
+export type LanguageChoice = "english" | "hindi" | "gujarati" | "hinglish";
+
+export interface ChunkOut {
+  id: number;
+  heading: string;
+  heading_path: string;
+  level: number;
+  content: string;
+  order_index: number;
+}
+
+export interface NoteSummary {
+  id: number;
+  slug: string;
+  title: string;
+  filename: string;
+  source: string;
+  chunk_count: number;
+  created_at: string;
+}
+
+export interface NoteDetail extends NoteSummary {
+  chunks: ChunkOut[];
+}
+
+export interface VivaTurnOut {
+  id: number;
+  turn_index: number;
+  chunk_id: number;
+  heading: string;
+  heading_path: string;
+  question: string;
+  key_points: string[];
+  source_snippet: string;
+  user_transcript: string | null;
+  prism_label: string | null;
+  feedback: string | null;
+  missed_points: string[];
+}
+
+export interface VivaSessionResponse {
+  session_id: number;
+  note_id: number;
+  note_title: string;
+  language: LanguageChoice;
+  language_label: string;
+  status: string;
+  model_used: string | null;
+  turns: VivaTurnOut[];
+  created_at: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  sarvam_key_configured: boolean;
+  models: {
+    stt: string;
+    decisions: string;
+    llm: string;
+    tts: string;
+  };
+}
+
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
+).replace(/\/$/, "");
+
+async function parseError(response: Response): Promise<string> {
+  try {
+    const data: unknown = await response.json();
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "detail" in data &&
+      typeof (data as { detail: unknown }).detail === "string"
+    ) {
+      return (data as { detail: string }).detail;
+    }
+  } catch {
+    // Fall back to HTTP status text when body is not JSON.
+  }
+  return `Request failed (${response.status} ${response.statusText})`;
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/health`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as HealthResponse;
+}
+
+export async function fetchNotes(): Promise<NoteSummary[]> {
+  const response = await fetch(`${API_BASE_URL}/api/notes`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as NoteSummary[];
+}
+
+export async function fetchNoteDetail(noteId: number): Promise<NoteDetail> {
+  const response = await fetch(`${API_BASE_URL}/api/notes/${noteId}`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as NoteDetail;
+}
+
+export async function uploadNote(file: File): Promise<NoteDetail> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch(`${API_BASE_URL}/api/notes/upload`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as NoteDetail;
+}
+
+export async function startVivaSession(
+  noteId: number,
+  language: LanguageChoice,
+  chunkId?: number | null
+): Promise<VivaSessionResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/viva/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      note_id: noteId,
+      language,
+      chunk_id: chunkId ?? null,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as VivaSessionResponse;
+}
+
+export async function fetchVivaSession(
+  sessionId: number
+): Promise<VivaSessionResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/viva/${sessionId}`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as VivaSessionResponse;
+}
