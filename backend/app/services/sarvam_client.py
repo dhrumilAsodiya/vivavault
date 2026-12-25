@@ -75,7 +75,7 @@ def _parse_question_payload(raw_content: str) -> tuple[str, list[str]]:
 def _get_client() -> AsyncSarvamAI:
     if not SARVAM_API_KEY or SARVAM_API_KEY == "<PASTE THE KEY HERE>":
         raise SarvamConfigurationError(
-            "SARVAM_API_KEY is not configured. Set it in backend/.env or project root .env."
+            "SARVAM_API_KEY is not configured. Set it in backend/.env."
         )
     return AsyncSarvamAI(
         api_subscription_key=SARVAM_API_KEY,

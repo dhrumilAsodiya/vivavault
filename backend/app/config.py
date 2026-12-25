@@ -10,11 +10,8 @@ BACKEND_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 PROJECT_ROOT: Final[Path] = BACKEND_DIR.parent
 SAMPLE_NOTES_DIR: Final[Path] = PROJECT_ROOT / "sample_notes"
 
-# Prefer backend/.env when present, otherwise fall back to project-root .env.
-for env_candidate in (BACKEND_DIR / ".env", PROJECT_ROOT / ".env"):
-    if env_candidate.is_file():
-        load_dotenv(env_candidate, override=False)
-        break
+# Load environment variables strictly from backend/.env.
+load_dotenv(BACKEND_DIR / ".env", override=False)
 
 
 def _resolve_db_path(database_url: str) -> Path:

@@ -5,3 +5,5 @@ node_modules/
 .next/
 *.db
 __pycache__/
+*.tsbuildinfo
+frontend/next-env.d.ts
