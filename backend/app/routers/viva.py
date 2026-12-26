@@ -2,15 +2,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
 from app.config import MAX_AUDIO_BYTES
-from app.models import VivaAnswerResponse, VivaSessionResponse, VivaStartRequest
+from app.models import (
+    VivaAnswerResponse,
+    VivaSessionResponse,
+    VivaStartRequest,
+    VivaSummaryResponse,
+)
 from app.services.sarvam_client import SarvamConfigurationError, SarvamServiceError
 from app.services.viva_engine import (
     BadInputError,
     NotFoundError,
+    complete_viva_session,
     get_viva_session,
+    get_viva_summary,
+    retry_weak_spots_session,
     start_viva_session,
     submit_viva_answer,
 )
@@ -25,6 +33,8 @@ async def start_viva(payload: VivaStartRequest) -> VivaSessionResponse:
             note_id=payload.note_id,
             language=payload.language,
             chunk_id=payload.chunk_id,
+            target_questions=payload.target_questions,
+            duration_seconds=payload.duration_seconds,
         )
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -61,6 +71,37 @@ async def answer_viva(
             audio_filename=audio_filename,
             text_answer=text_answer,
         )
+    except BadInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SarvamConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SarvamServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+# IMPORTANT: Register /summary before /{session_id} so FastAPI doesn't coerce "summary" as int.
+@router.get("/summary", response_model=VivaSummaryResponse)
+def fetch_viva_summary(session_id: int = Query(..., gt=0)) -> VivaSummaryResponse:
+    try:
+        return get_viva_summary(session_id)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{session_id}/complete", response_model=VivaSummaryResponse)
+def finish_viva_session(session_id: int) -> VivaSummaryResponse:
+    try:
+        return complete_viva_session(session_id)
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/{session_id}/retry-weak", response_model=VivaSessionResponse, status_code=201)
+async def retry_weak_spots(session_id: int) -> VivaSessionResponse:
+    try:
+        return await retry_weak_spots_session(session_id)
     except BadInputError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NotFoundError as exc:

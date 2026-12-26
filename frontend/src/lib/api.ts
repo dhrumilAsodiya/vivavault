@@ -53,6 +53,12 @@ export interface VivaSessionResponse {
   language: LanguageChoice;
   language_label: string;
   status: string;
+  target_questions: number;
+  duration_seconds: number;
+  elapsed_seconds: number;
+  remaining_seconds: number;
+  source_session_id: number | null;
+  completed_at: string | null;
   model_used: string | null;
   turns: VivaTurnOut[];
   created_at: string;
@@ -61,7 +67,8 @@ export interface VivaSessionResponse {
 export interface VivaAnswerResponse {
   session: VivaSessionResponse;
   answered_turn: VivaTurnOut;
-  next_turn: VivaTurnOut;
+  next_turn: VivaTurnOut | null;
+  session_completed: boolean;
   input_mode: "audio" | "text";
   detected_language: string | null;
   prism_error: string | null;
@@ -70,6 +77,35 @@ export interface VivaAnswerResponse {
   tts_model_used: string | null;
   tts_speaker_used: string | null;
   tts_error: string | null;
+}
+
+export interface VivaSummaryCounts {
+  complete: number;
+  partial: number;
+  missed: number;
+  unscored: number;
+}
+
+export interface VivaSummaryResponse {
+  session_id: number;
+  note_id: number;
+  note_title: string;
+  language: LanguageChoice;
+  language_label: string;
+  status: string;
+  target_questions: number;
+  answered_count: number;
+  duration_seconds: number;
+  duration_used_seconds: number;
+  mastery_score: number;
+  counts: VivaSummaryCounts;
+  strengths: VivaTurnOut[];
+  weak_spots: VivaTurnOut[];
+  weak_chunk_ids: number[];
+  turns: VivaTurnOut[];
+  source_session_id: number | null;
+  created_at: string;
+  completed_at: string | null;
 }
 
 export interface HealthResponse {
@@ -151,7 +187,8 @@ export async function uploadNote(file: File): Promise<NoteDetail> {
 export async function startVivaSession(
   noteId: number,
   language: LanguageChoice,
-  chunkId?: number | null
+  chunkId?: number | null,
+  targetQuestions: number = 5
 ): Promise<VivaSessionResponse> {
   const response = await fetch(`${API_BASE_URL}/api/viva/start`, {
     method: "POST",
@@ -160,8 +197,48 @@ export async function startVivaSession(
       note_id: noteId,
       language,
       chunk_id: chunkId ?? null,
+      target_questions: targetQuestions,
+      duration_seconds: 300,
     }),
   });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as VivaSessionResponse;
+}
+
+export async function fetchVivaSummary(
+  sessionId: number
+): Promise<VivaSummaryResponse> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/viva/summary?session_id=${sessionId}`,
+    { cache: "no-store" }
+  );
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as VivaSummaryResponse;
+}
+
+export async function completeVivaSession(
+  sessionId: number
+): Promise<VivaSummaryResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/viva/${sessionId}/complete`, {
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as VivaSummaryResponse;
+}
+
+export async function retryWeakSpots(
+  sessionId: number
+): Promise<VivaSessionResponse> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/viva/${sessionId}/retry-weak`,
+    { method: "POST" }
+  );
   if (!response.ok) {
     throw new Error(await parseError(response));
   }

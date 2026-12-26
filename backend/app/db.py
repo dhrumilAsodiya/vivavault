@@ -29,6 +29,18 @@ def db_session() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _ensure_column(
+    conn: sqlite3.Connection,
+    table: str,
+    column: str,
+    definition: str,
+) -> None:
+    rows = conn.execute(f"PRAGMA table_info({table});").fetchall()
+    existing = {str(row["name"]) for row in rows}
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition};")
+
+
 def init_db() -> None:
     with db_session() as conn:
         conn.executescript(
@@ -59,6 +71,10 @@ def init_db() -> None:
                 note_id INTEGER NOT NULL,
                 language TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'active',
+                target_questions INTEGER NOT NULL DEFAULT 5,
+                duration_seconds INTEGER NOT NULL DEFAULT 300,
+                completed_at TEXT,
+                source_session_id INTEGER,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY (note_id) REFERENCES notes (id) ON DELETE CASCADE
             );
@@ -81,6 +97,11 @@ def init_db() -> None:
             );
             """
         )
+        # Idempotent migrations for databases created during Phases 1-3.
+        _ensure_column(conn, "viva_sessions", "target_questions", "INTEGER NOT NULL DEFAULT 5")
+        _ensure_column(conn, "viva_sessions", "duration_seconds", "INTEGER NOT NULL DEFAULT 300")
+        _ensure_column(conn, "viva_sessions", "completed_at", "TEXT")
+        _ensure_column(conn, "viva_sessions", "source_session_id", "INTEGER")
 
 
 def parse_json_list(raw: str | None) -> list[str]:

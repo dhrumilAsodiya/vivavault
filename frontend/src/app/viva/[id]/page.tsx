@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AudioPlayer from "@/components/AudioPlayer";
 import AudioRecorder from "@/components/AudioRecorder";
 import CitationDrawer, {
@@ -11,11 +11,16 @@ import CitationDrawer, {
 import PrismScoreCard, {
   getPrismBadgeClass,
 } from "@/components/PrismScoreCard";
+import ReportCard from "@/components/ReportCard";
 import {
+  completeVivaSession,
   fetchVivaSession,
+  fetchVivaSummary,
+  retryWeakSpots,
   submitVivaAnswer,
   type VivaAnswerResponse,
   type VivaSessionResponse,
+  type VivaSummaryResponse,
 } from "@/lib/api";
 
 type MicState = "Idle" | "Listening" | "Thinking" | "Speaking";
@@ -34,16 +39,28 @@ const MIC_DOT_CLASSES: Record<MicState, string> = {
   Speaking: "animate-pulse bg-amber-400",
 };
 
+function formatTimer(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
 export default function VivaRoomPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const sessionId = Number(params.id);
 
   const [session, setSession] = useState<VivaSessionResponse | null>(null);
+  const [summary, setSummary] = useState<VivaSummaryResponse | null>(null);
   const [latestAnswer, setLatestAnswer] = useState<VivaAnswerResponse | null>(
     null
   );
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(300);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [finishing, setFinishing] = useState<boolean>(false);
+  const [retrying, setRetrying] = useState<boolean>(false);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +69,8 @@ export default function VivaRoomPage() {
     null
   );
 
+  const autoCompletedRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (!Number.isInteger(sessionId) || sessionId <= 0) {
       setError("Invalid viva session ID.");
@@ -59,13 +78,23 @@ export default function VivaRoomPage() {
       return;
     }
 
+    autoCompletedRef.current = false;
     let active = true;
+
     async function loadSession() {
       setLoading(true);
       setError(null);
+      setSummary(null);
+      setLatestAnswer(null);
       try {
         const data = await fetchVivaSession(sessionId);
-        if (active) setSession(data);
+        if (!active) return;
+        setSession(data);
+        setRemainingSeconds(data.remaining_seconds);
+        if (data.status === "completed") {
+          const report = await fetchVivaSummary(sessionId);
+          if (active) setSummary(report);
+        }
       } catch (err) {
         if (active) {
           setError(
@@ -82,6 +111,70 @@ export default function VivaRoomPage() {
     };
   }, [sessionId]);
 
+  const handleFinishSession = useCallback(async () => {
+    if (!session || session.status === "completed" || finishing) return;
+    setFinishing(true);
+    setError(null);
+    try {
+      const report = await completeVivaSession(session.session_id);
+      setSummary(report);
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "completed",
+              remaining_seconds: 0,
+              completed_at: report.completed_at,
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to finish viva session."
+      );
+    } finally {
+      setFinishing(false);
+    }
+  }, [session, finishing]);
+
+  // 5-minute session countdown while active.
+  useEffect(() => {
+    if (!session || session.status !== "active") return;
+    const intervalId = window.setInterval(() => {
+      setRemainingSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (
+      session &&
+      session.status === "active" &&
+      remainingSeconds === 0 &&
+      !submitting &&
+      !isRecording &&
+      !autoCompletedRef.current
+    ) {
+      autoCompletedRef.current = true;
+      void handleFinishSession();
+    }
+  }, [session, remainingSeconds, submitting, isRecording, handleFinishSession]);
+
+  const handleAnswerResult = useCallback(
+    async (result: VivaAnswerResponse) => {
+      setSession(result.session);
+      setLatestAnswer(result);
+      setRemainingSeconds(result.session.remaining_seconds);
+      if (result.session_completed || result.session.status === "completed") {
+        const report = await fetchVivaSummary(result.session.session_id);
+        setSummary(report);
+      }
+    },
+    []
+  );
+
   const handleSubmitAudio = useCallback(
     async (blob: Blob, filename: string) => {
       setSubmitting(true);
@@ -93,8 +186,7 @@ export default function VivaRoomPage() {
           audioBlob: blob,
           audioFilename: filename,
         });
-        setSession(result.session);
-        setLatestAnswer(result);
+        await handleAnswerResult(result);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to submit voice answer."
@@ -103,7 +195,7 @@ export default function VivaRoomPage() {
         setSubmitting(false);
       }
     },
-    [sessionId]
+    [sessionId, handleAnswerResult]
   );
 
   const handleSubmitText = useCallback(
@@ -116,8 +208,7 @@ export default function VivaRoomPage() {
           sessionId,
           textAnswer: text,
         });
-        setSession(result.session);
-        setLatestAnswer(result);
+        await handleAnswerResult(result);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to submit text answer."
@@ -126,8 +217,25 @@ export default function VivaRoomPage() {
         setSubmitting(false);
       }
     },
-    [sessionId]
+    [sessionId, handleAnswerResult]
   );
+
+  const handleRetryWeakSpots = useCallback(async () => {
+    if (!session || retrying) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const retrySession = await retryWeakSpots(session.session_id);
+      router.push(`/viva/${retrySession.session_id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to start weak-spot retry session."
+      );
+      setRetrying(false);
+    }
+  }, [session, retrying, router]);
 
   const micState: MicState = submitting
     ? "Thinking"
@@ -138,12 +246,23 @@ export default function VivaRoomPage() {
         : "Idle";
 
   const turns = session?.turns ?? [];
-  const currentTurn = turns.length > 0 ? turns[turns.length - 1] : null;
   const completedTurns = turns.filter((turn) => turn.user_transcript !== null);
+  const currentTurn =
+    session?.status === "active" && turns.length > 0
+      ? turns[turns.length - 1]
+      : null;
   const lastCompletedTurn =
     completedTurns.length > 0
       ? completedTurns[completedTurns.length - 1]
       : null;
+  const isCompleted = session?.status === "completed" && summary !== null;
+
+  const timerToneClass =
+    remainingSeconds <= 20
+      ? "border-red-500/40 bg-red-500/15 text-red-200"
+      : remainingSeconds <= 60
+        ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+        : "border-zinc-800 bg-zinc-900 text-zinc-200";
 
   return (
     <main className="mx-auto flex min-h-screen max-w-4xl flex-col px-6 py-10">
@@ -155,20 +274,46 @@ export default function VivaRoomPage() {
           ← Back to Notes
         </Link>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium ${MIC_BADGE_CLASSES[micState]}`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${MIC_DOT_CLASSES[micState]}`} />
-            {micState}
-          </span>
+          {!isCompleted && (
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium ${MIC_BADGE_CLASSES[micState]}`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${MIC_DOT_CLASSES[micState]}`}
+              />
+              {micState}
+            </span>
+          )}
           {session && (
             <>
+              {session.status === "active" && (
+                <span
+                  className={`rounded-md border px-2.5 py-1 font-mono font-medium ${timerToneClass}`}
+                  aria-label="Session timer"
+                >
+                  {formatTimer(remainingSeconds)}
+                </span>
+              )}
               <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-300">
-                Turn {completedTurns.length + 1}
+                {Math.min(
+                  completedTurns.length + (session.status === "active" ? 1 : 0),
+                  session.target_questions
+                )}{" "}
+                / {session.target_questions} Qs
               </span>
               <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-300">
                 {session.language_label}
               </span>
+              {session.status === "active" && completedTurns.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleFinishSession()}
+                  disabled={finishing || submitting || isRecording}
+                  className="rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 font-medium text-zinc-200 transition hover:border-amber-500/60 hover:text-white disabled:opacity-50"
+                >
+                  {finishing ? "Finishing..." : "Finish & Report"}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -189,15 +334,68 @@ export default function VivaRoomPage() {
         </div>
       )}
 
-      {!loading && session && currentTurn && (
+      {!loading && isCompleted && summary && (
         <div className="flex flex-col gap-6">
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
-              {session.note_title}
-            </p>
-            <h1 className="mt-1 text-lg font-medium text-zinc-200">
-              {currentTurn.heading_path}
-            </h1>
+          {latestAnswer && (
+            <AudioPlayer
+              playbackKey={latestAnswer.answered_turn.id}
+              audioBase64={latestAnswer.audio_base64}
+              mimeType={latestAnswer.audio_mime_type}
+              modelUsed={latestAnswer.tts_model_used}
+              speakerUsed={latestAnswer.tts_speaker_used}
+              ttsError={latestAnswer.tts_error}
+              onSpeakingChange={setIsSpeaking}
+            />
+          )}
+          <ReportCard
+            summary={summary}
+            retrying={retrying}
+            onRetryWeakSpots={() => void handleRetryWeakSpots()}
+            onOpenCitation={setActiveCitation}
+          />
+        </div>
+      )}
+
+      {!loading && !isCompleted && session && currentTurn && (
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
+                {session.note_title}
+                {session.source_session_id ? " · Retry Weak Spots" : ""}
+              </p>
+              <h1 className="mt-1 text-lg font-medium text-zinc-200">
+                {currentTurn.heading_path}
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-1.5" aria-label="Question progress">
+              {Array.from({ length: session.target_questions }).map((_, idx) => {
+                const completedTurn = completedTurns[idx];
+                let dotClass = "bg-zinc-800";
+                if (completedTurn) {
+                  if (completedTurn.prism_label === "Complete") {
+                    dotClass = "bg-emerald-400";
+                  } else if (completedTurn.prism_label === "Partial") {
+                    dotClass = "bg-amber-400";
+                  } else if (
+                    completedTurn.prism_label === "Missed Key Concept"
+                  ) {
+                    dotClass = "bg-rose-400";
+                  } else {
+                    dotClass = "bg-zinc-400";
+                  }
+                } else if (idx === completedTurns.length) {
+                  dotClass = "bg-white ring-2 ring-amber-500/60";
+                }
+                return (
+                  <span
+                    key={idx}
+                    className={`h-2.5 w-6 rounded-full transition-colors ${dotClass}`}
+                  />
+                );
+              })}
+            </div>
           </div>
 
           {lastCompletedTurn && (
@@ -292,7 +490,10 @@ export default function VivaRoomPage() {
 
           <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-8 shadow-lg shadow-black/20">
             <div className="mb-4 flex items-center justify-between text-xs text-zinc-500">
-              <span>Question {currentTurn.turn_index + 1}</span>
+              <span>
+                Question {currentTurn.turn_index + 1} of{" "}
+                {session.target_questions}
+              </span>
               <span>Session #{session.session_id}</span>
             </div>
             <p className="text-2xl font-medium leading-relaxed text-white">
@@ -301,7 +502,7 @@ export default function VivaRoomPage() {
           </section>
 
           <AudioRecorder
-            disabled={submitting}
+            disabled={submitting || finishing}
             onSubmitAudio={handleSubmitAudio}
             onSubmitText={handleSubmitText}
             onRecordingChange={setIsRecording}

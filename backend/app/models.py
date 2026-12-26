@@ -34,6 +34,8 @@ class VivaStartRequest(BaseModel):
     note_id: int
     language: LanguageChoice = "english"
     chunk_id: int | None = None
+    target_questions: int = Field(default=5, ge=3, le=5)
+    duration_seconds: int = Field(default=300, ge=60, le=900)
 
 
 class PrismScoreOut(BaseModel):
@@ -66,6 +68,12 @@ class VivaSessionResponse(BaseModel):
     language: LanguageChoice
     language_label: str
     status: str
+    target_questions: int = 5
+    duration_seconds: int = 300
+    elapsed_seconds: int = 0
+    remaining_seconds: int = 300
+    source_session_id: int | None = None
+    completed_at: str | None = None
     model_used: str | None = None
     turns: list[VivaTurnOut]
     created_at: str
@@ -74,7 +82,8 @@ class VivaSessionResponse(BaseModel):
 class VivaAnswerResponse(BaseModel):
     session: VivaSessionResponse
     answered_turn: VivaTurnOut
-    next_turn: VivaTurnOut
+    next_turn: VivaTurnOut | None = None
+    session_completed: bool = False
     input_mode: Literal["audio", "text"]
     detected_language: str | None = None
     prism_error: str | None = None
@@ -83,3 +92,32 @@ class VivaAnswerResponse(BaseModel):
     tts_model_used: str | None = None
     tts_speaker_used: str | None = None
     tts_error: str | None = None
+
+
+class VivaSummaryCounts(BaseModel):
+    complete: int = 0
+    partial: int = 0
+    missed: int = 0
+    unscored: int = 0
+
+
+class VivaSummaryResponse(BaseModel):
+    session_id: int
+    note_id: int
+    note_title: str
+    language: LanguageChoice
+    language_label: str
+    status: str
+    target_questions: int
+    answered_count: int
+    duration_seconds: int
+    duration_used_seconds: int
+    mastery_score: float
+    counts: VivaSummaryCounts
+    strengths: list[VivaTurnOut]
+    weak_spots: list[VivaTurnOut]
+    weak_chunk_ids: list[int]
+    turns: list[VivaTurnOut]
+    source_session_id: int | None = None
+    created_at: str
+    completed_at: str | None = None

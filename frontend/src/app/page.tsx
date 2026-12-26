@@ -34,6 +34,7 @@ export default function HomePage() {
   const [selectedDetail, setSelectedDetail] = useState<NoteDetail | null>(null);
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
   const [language, setLanguage] = useState<LanguageChoice>("english");
+  const [targetQuestions, setTargetQuestions] = useState<number>(5);
   const [health, setHealth] = useState<HealthResponse | null>(null);
 
   const [loadingNotes, setLoadingNotes] = useState<boolean>(true);
@@ -133,7 +134,8 @@ export default function HomePage() {
       const session = await startVivaSession(
         selectedNoteId,
         language,
-        selectedChunkId
+        selectedChunkId,
+        targetQuestions
       );
       router.push(`/viva/${session.session_id}`);
     } catch (err) {
@@ -150,15 +152,15 @@ export default function HomePage() {
         <div>
           <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            Phase 1 · Note Parsing &amp; First Question
+            5-Minute Spoken Viva · Saaras · Prism · 105B · Bulbul
           </div>
           <h1 className="text-3xl font-semibold tracking-tight text-white">
             VivaVault
           </h1>
           <p className="mt-1.5 max-w-xl text-sm text-zinc-400">
-            Pick a Markdown study note, choose your viva language, and let{" "}
-            <span className="text-zinc-200">Sarvam 105B</span> open the session
-            with a grounded question and stored key points.
+            Turn Markdown study notes into an active 3–5 question spoken viva
+            with <span className="text-zinc-200">Sarvam Prism</span> scoring,
+            grounded citations, and weak-spot retries.
           </p>
         </div>
 
@@ -346,6 +348,31 @@ export default function HomePage() {
             </div>
 
             <div className="mt-6 border-t border-zinc-800 pt-5">
+              <h3 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-400">
+                3. Session Length (5-min timer)
+              </h3>
+              <div className="grid grid-cols-3 gap-2">
+                {[3, 4, 5].map((count) => {
+                  const active = targetQuestions === count;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => setTargetQuestions(count)}
+                      className={`rounded-lg border py-2 text-xs font-medium transition ${
+                        active
+                          ? "border-amber-500/80 bg-amber-500/10 text-amber-200"
+                          : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                      }`}
+                    >
+                      {count} Qs
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-6 border-t border-zinc-800 pt-5">
               <div className="mb-4 flex items-center justify-between text-xs text-zinc-400">
                 <span>Selected note</span>
                 <span className="max-w-[200px] truncate text-zinc-200">
@@ -360,11 +387,10 @@ export default function HomePage() {
               >
                 {starting
                   ? "Generating first question..."
-                  : "Start Viva Session"}
+                  : "Start 5-Minute Viva"}
               </button>
               <p className="mt-3 text-center text-[11px] text-zinc-500">
-                Voice input (Saaras), Prism scoring, and Bulbul TTS unlock in
-                Phases 2–3.
+                Voice recording capped at 30s per answer. Text fallback included.
               </p>
             </div>
           </div>
