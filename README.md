@@ -122,13 +122,15 @@ Open `http://localhost:3000`.
 ## Deployment
 
 ### Backend (Render / Railway)
+* **One-click Blueprint (Render):** `render.yaml` is included at the repo root (**New → Blueprint** → select this repo).
 * **Root directory:** `backend`
 * **Build command:** `pip install -r requirements.txt`
 * **Start command:** uses `backend/Procfile` (`uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}`)
 * **Environment variables:**
-  * `SARVAM_API_KEY` — your Sarvam API key (secret)
-  * `DATABASE_URL` — `sqlite:///./vivavault.db` (note: ephemeral on free tiers; sample notes auto-seed on startup)
+  * `SARVAM_API_KEY` — your Sarvam API key (secret, server-side only)
+  * `DATABASE_URL` — `sqlite:///./vivavault.db` (ephemeral on Render free tier — uploaded notes & sessions reset on restart/spin-down; the 3 bundled `sample_notes/` auto-reseed on startup)
   * `CORS_ORIGINS` — your deployed Vercel URL (e.g. `https://vivavault.vercel.app`)
+  * `RATE_LIMIT_PER_MINUTE` (`12`), `RATE_LIMIT_PER_DAY` (`60`), `RATE_LIMIT_GLOBAL_PER_DAY` (`300`) — protects Sarvam credits
 * **Health check path:** `/api/health`
 
 ### Frontend (Vercel)

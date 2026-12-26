@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: vivavault-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.1"
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        value: sqlite:///./vivavault.db
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "12"
+      - key: RATE_LIMIT_PER_DAY
+        value: "60"
+      - key: RATE_LIMIT_GLOBAL_PER_DAY
+        value: "300"
