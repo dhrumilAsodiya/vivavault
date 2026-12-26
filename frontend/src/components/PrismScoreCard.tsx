@@ -14,15 +14,15 @@ const ORDERED_LABELS: ReadonlyArray<string> = [
 ];
 
 const BADGE_STYLES: Record<string, string> = {
-  Complete: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
-  Partial: "border-amber-500/40 bg-amber-500/15 text-amber-200",
-  "Missed Key Concept": "border-rose-500/40 bg-rose-500/15 text-rose-200",
+  Complete: "border-good/35 bg-good/10 text-emerald-200",
+  Partial: "border-warn/35 bg-warn/10 text-amber-200",
+  "Missed Key Concept": "border-miss/35 bg-miss/10 text-rose-200",
 };
 
 const BAR_STYLES: Record<string, string> = {
-  Complete: "bg-emerald-500",
-  Partial: "bg-amber-500",
-  "Missed Key Concept": "bg-rose-500",
+  Complete: "bg-good",
+  Partial: "bg-warn",
+  "Missed Key Concept": "bg-miss",
 };
 
 function formatPercent(value: number): string {
@@ -31,10 +31,7 @@ function formatPercent(value: number): string {
 }
 
 export function getPrismBadgeClass(label: string): string {
-  return (
-    BADGE_STYLES[label] ??
-    "border-zinc-700 bg-zinc-900 text-zinc-300"
-  );
+  return BADGE_STYLES[label] ?? "border-rule-strong bg-sheet-raised text-muted";
 }
 
 export default function PrismScoreCard({
@@ -43,35 +40,28 @@ export default function PrismScoreCard({
 }: PrismScoreCardProps) {
   if (!score) {
     return (
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 px-4 py-3 text-xs text-zinc-400">
+      <div className="rounded-xl border border-rule bg-desk/60 px-4 py-3 text-xs text-muted">
         {prismError
-          ? `Sarvam Prism score unavailable (${prismError}). Examiner feedback is still shown below.`
-          : "No mastery score recorded for this turn."}
+          ? "Score unavailable for this turn. Written feedback is shown below."
+          : "No score recorded for this turn."}
       </div>
     );
   }
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-            Mastery Breakdown
-          </span>
-          <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
-            {score.model_used}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+    <div className="rounded-xl border border-rule bg-desk/60 p-4">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
           <span
             className={`rounded-md border px-2.5 py-0.5 text-xs font-medium ${getPrismBadgeClass(score.label)}`}
           >
             {score.label}
           </span>
-          <span className="font-mono text-[11px] text-zinc-400">
-            {formatPercent(score.confidence)} conf
+          <span className="text-xs text-muted tabular-nums">
+            {formatPercent(score.confidence)} confidence
           </span>
         </div>
+        <span className="text-xs text-subtle">Mastery breakdown</span>
       </div>
 
       <div className="space-y-2.5">
@@ -79,31 +69,26 @@ export default function PrismScoreCard({
           const probability = score.probabilities[label] ?? 0;
           const pct = Math.max(0, Math.min(100, probability * 100));
           const isWinner = label === score.label;
-          const barClass =
-            BAR_STYLES[label] ?? "bg-zinc-500";
+          const barClass = BAR_STYLES[label] ?? "bg-muted";
 
           return (
             <div key={label} className="space-y-1">
               <div className="flex items-center justify-between text-xs">
-                <span
-                  className={
-                    isWinner ? "font-medium text-zinc-100" : "text-zinc-400"
-                  }
-                >
+                <span className={isWinner ? "font-medium text-ink" : "text-muted"}>
                   {label}
                 </span>
                 <span
-                  className={`font-mono ${
-                    isWinner ? "font-medium text-zinc-100" : "text-zinc-500"
+                  className={`font-mono text-[11px] tabular-nums ${
+                    isWinner ? "font-medium text-ink" : "text-subtle"
                   }`}
                 >
                   {pct.toFixed(1)}%
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800/90">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                 <div
-                  className={`h-full rounded-full transition-all duration-500 ${barClass} ${
-                    isWinner ? "opacity-100" : "opacity-45"
+                  className={`h-full rounded-full transition-[width] duration-500 ${barClass} ${
+                    isWinner ? "opacity-100" : "opacity-40"
                   }`}
                   style={{ width: `${pct}%` }}
                 />

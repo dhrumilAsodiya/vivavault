@@ -1,10 +1,92 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-desk: #0e1117;
+  --color-sheet: #151a23;
+  --color-sheet-raised: #1b222e;
+  --color-ink: #eceff4;
+  --color-muted: #94a0b4;
+  --color-subtle: #667389;
+  --color-accent: #60a5fa;
+  --color-accent-strong: #3b82f6;
+  --color-accent-ink: #081224;
+  --color-rule: rgba(236, 239, 244, 0.09);
+  --color-rule-strong: rgba(236, 239, 244, 0.16);
+  --color-good: #34d399;
+  --color-warn: #fbbf24;
+  --color-miss: #fb7185;
+
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", "Nirmala UI", sans-serif;
+  --font-serif: var(--font-newsreader), "Newsreader", Georgia, "Noto Serif Devanagari", "Noto Serif Gujarati", "Nirmala UI", serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
 :root {
   color-scheme: dark;
 }
 
+html,
 body {
-  background-color: #090b10;
-  color: #f3f4f6;
+  background-color: var(--color-desk);
+  color: var(--color-ink);
+}
+
+body {
+  background-image: radial-gradient(
+    900px 520px at 18% -8%,
+    rgba(96, 165, 250, 0.08),
+    transparent 62%
+  );
+  background-attachment: fixed;
+  overflow-x: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(96, 165, 250, 0.85);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes voicePulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.62);
+    opacity: 0;
+  }
+}
+
+.voice-pulse-ring {
+  animation: voicePulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.voice-pulse-ring-delayed {
+  animation: voicePulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.55s infinite;
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.drawer-enter {
+  animation: drawerSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }

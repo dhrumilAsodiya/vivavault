@@ -1,7 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type DragEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   fetchHealth,
   fetchNoteDetail,
@@ -17,12 +24,12 @@ import {
 const LANGUAGE_OPTIONS: ReadonlyArray<{
   value: LanguageChoice;
   label: string;
-  sublabel: string;
+  hint: string;
 }> = [
-  { value: "english", label: "English", sublabel: "en-IN" },
-  { value: "hinglish", label: "Hinglish", sublabel: "Code-mixed · hi-IN voice" },
-  { value: "hindi", label: "Hindi", sublabel: "hi-IN" },
-  { value: "gujarati", label: "Gujarati", sublabel: "gu-IN" },
+  { value: "english", label: "English", hint: "en-IN" },
+  { value: "hinglish", label: "Hinglish", hint: "Mixed with Hindi voice" },
+  { value: "hindi", label: "Hindi", hint: "Devanagari" },
+  { value: "gujarati", label: "Gujarati", hint: "Gujarati script" },
 ];
 
 export default function HomePage() {
@@ -30,6 +37,7 @@ export default function HomePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<NoteDetail | null>(null);
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
@@ -40,6 +48,7 @@ export default function HomePage() {
   const [loadingNotes, setLoadingNotes] = useState<boolean>(true);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [starting, setStarting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,7 +73,7 @@ export default function HomePage() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not reach the VivaVault backend."
+            : "Could not connect to the backend. Start FastAPI on port 8000 and retry."
         );
       } finally {
         if (active) setLoadingNotes(false);
@@ -91,7 +100,7 @@ export default function HomePage() {
       } catch (err) {
         if (active) {
           setError(
-            err instanceof Error ? err.message : "Failed to load note sections."
+            err instanceof Error ? err.message : "Could not load sections for this note."
           );
         }
       } finally {
@@ -104,30 +113,66 @@ export default function HomePage() {
     };
   }, [selectedNoteId]);
 
-  async function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
+  const filteredNotes = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return notes;
+    return notes.filter(
+      (note) =>
+        note.title.toLowerCase().includes(query) ||
+        note.filename.toLowerCase().includes(query)
+    );
+  }, [notes, searchQuery]);
 
+  async function processUpload(file: File | undefined) {
+    if (!file) return;
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith(".md") && !lowerName.endsWith(".markdown")) {
+      setError("Upload a Markdown file ending in .md or .markdown.");
+      return;
+    }
     setUploading(true);
     setError(null);
     try {
       const uploaded = await uploadNote(file);
       const updatedNotes = await fetchNotes();
       setNotes(updatedNotes);
+      setSearchQuery("");
       setSelectedNoteId(uploaded.id);
       setSelectedDetail(uploaded);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to upload Markdown note."
+        err instanceof Error ? err.message : "Upload failed. Check that the file is UTF-8 Markdown."
       );
     } finally {
       setUploading(false);
     }
   }
 
+  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    await processUpload(file);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    if (!isDragging) setIsDragging(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDragging(false);
+  }
+
+  async function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    await processUpload(file);
+  }
+
   async function handleStartViva() {
-    if (selectedNoteId === null) return;
+    if (selectedNoteId === null || starting) return;
     setStarting(true);
     setError(null);
     try {
@@ -140,196 +185,279 @@ export default function HomePage() {
       router.push(`/viva/${session.session_id}`);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to start viva session."
+        err instanceof Error
+          ? err.message
+          : "Could not start the viva session. Check your API connection and try again."
       );
       setStarting(false);
     }
   }
 
+  const backendReady = health?.sarvam_key_configured === true;
+
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col px-6 py-10">
-      <header className="mb-10 flex flex-col gap-4 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            5-Minute Spoken Viva · Saaras · Prism · 105B · Bulbul
-          </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-white">
+    <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
+      <header className="flex items-center justify-between gap-4 border-b border-rule pb-5">
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent/15 text-accent ring-1 ring-accent/30"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+              <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v1a7 7 0 0 1-14 0v-1" />
+              <line x1="12" y1="18" x2="12" y2="21" />
+            </svg>
+          </span>
+          <span className="text-base font-semibold tracking-tight text-ink">
             VivaVault
-          </h1>
-          <p className="mt-1.5 max-w-xl text-sm text-zinc-400">
-            Turn Markdown study notes into an active 3–5 question spoken viva
-            with <span className="text-zinc-200">Sarvam Prism</span> scoring,
-            grounded citations, and weak-spot retries.
-          </p>
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs text-muted">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 ${
-              health?.sarvam_key_configured
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                : "border-zinc-700 bg-zinc-900 text-zinc-400"
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${
+              backendReady ? "bg-good" : "bg-subtle"
             }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                health?.sarvam_key_configured
-                  ? "bg-emerald-400"
-                  : "bg-zinc-500"
-              }`}
-            />
-            {health?.sarvam_key_configured
-              ? `${health.models.llm} ready`
-              : "Backend status unknown"}
+          />
+          <span>
+            {backendReady
+              ? "Ready for voice sessions"
+              : health
+                ? "API key missing on server"
+                : "Connecting to backend"}
           </span>
         </div>
       </header>
 
+      <section className="max-w-2xl pb-10 pt-10 sm:pb-12 sm:pt-14">
+        <h1 className="font-serif text-4xl font-medium leading-[1.12] tracking-tight text-ink sm:text-5xl">
+          Explain what you know out loud.
+        </h1>
+        <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-muted">
+          Choose a Markdown study note and defend the ideas by voice. Each answer
+          is graded against your own headings, followed up with spoken coaching,
+          and summarized into weak spots to practice again.
+        </p>
+      </section>
+
       {error && (
         <div
           role="alert"
-          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+          className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-miss/35 bg-miss/10 px-4 py-3 text-sm text-rose-100"
         >
           <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="shrink-0 rounded-md border border-red-400/30 px-2.5 py-1 text-xs font-medium text-red-100 hover:bg-red-500/20"
-          >
-            Retry
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-md border border-rose-300/30 px-2.5 py-1 text-xs font-medium text-rose-100 hover:bg-miss/20"
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="rounded-md px-2 py-1 text-xs text-rose-200/80 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
-        <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-zinc-400">
-              1. Study Notes
+      <div className="grid items-start gap-10 lg:grid-cols-[1.25fr_0.75fr] lg:gap-12">
+        <section
+          aria-label="Study notes"
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={(e) => void handleDrop(e)}
+          className={`rounded-2xl transition ${
+            isDragging ? "ring-2 ring-accent/70 ring-offset-4 ring-offset-desk" : ""
+          }`}
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-medium text-ink">
+              Your notes
+              {!loadingNotes && (
+                <span className="ml-2 font-normal text-subtle">
+                  {notes.length}
+                </span>
+              )}
             </h2>
-            <div>
+
+            <div className="flex items-center gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".md,.markdown,text/markdown"
                 className="hidden"
-                onChange={handleFileUpload}
+                onChange={(e) => void handleFileChange(e)}
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-amber-500/60 hover:text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rule-strong bg-sheet px-3 py-1.5 text-xs font-medium text-ink transition hover:border-accent/60 hover:bg-sheet-raised disabled:opacity-50"
               >
-                {uploading ? "Uploading..." : "+ Upload .md"}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5 text-accent" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                {uploading ? "Uploading..." : "Upload .md"}
               </button>
             </div>
           </div>
 
-          {loadingNotes ? (
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-6 text-sm text-zinc-400">
-              Loading study notes from FastAPI backend...
+          {notes.length > 3 && (
+            <div className="mb-3">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter notes by title or filename"
+                aria-label="Filter study notes"
+                className="w-full rounded-xl border border-rule bg-sheet px-3.5 py-2 text-sm text-ink placeholder:text-subtle focus:border-accent/70 focus:outline-none"
+              />
             </div>
-          ) : notes.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400">
-              No notes found. Upload a Markdown file to begin.
+          )}
+
+          {loadingNotes ? (
+            <div className="divide-y divide-rule rounded-2xl border border-rule bg-sheet">
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="space-y-2.5 p-5">
+                  <div className="h-5 w-2/3 rounded bg-white/[0.06]" />
+                  <div className="h-3.5 w-1/3 rounded bg-white/[0.04]" />
+                </div>
+              ))}
+            </div>
+          ) : filteredNotes.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-rule-strong bg-sheet/50 px-6 py-12 text-center">
+              <p className="text-sm font-medium text-ink">
+                {notes.length === 0
+                  ? "No Markdown notes yet"
+                  : "No notes match your filter"}
+              </p>
+              <p className="mt-1.5 text-xs text-muted">
+                {notes.length === 0
+                  ? "Drop a .md file here or click Upload .md to add your first topic."
+                  : "Clear the search box or upload another .md file."}
+              </p>
             </div>
           ) : (
-            <div className="grid gap-3">
-              {notes.map((note) => {
+            <div className="divide-y divide-rule rounded-2xl border border-rule bg-sheet">
+              {filteredNotes.map((note) => {
                 const isSelected = note.id === selectedNoteId;
                 return (
-                  <button
+                  <div
                     key={note.id}
-                    type="button"
-                    onClick={() => setSelectedNoteId(note.id)}
-                    className={`group flex w-full items-start justify-between rounded-xl border p-4 text-left transition ${
-                      isSelected
-                        ? "border-amber-500/70 bg-amber-500/10"
-                        : "border-zinc-800 bg-zinc-900/50 hover:border-zinc-700 hover:bg-zinc-900"
+                    className={`transition-colors ${
+                      isSelected ? "bg-accent/[0.06]" : "hover:bg-white/[0.02]"
                     }`}
                   >
-                    <div className="min-w-0 pr-4">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium text-zinc-100">
-                          {note.title}
-                        </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNoteId(note.id)}
+                      aria-pressed={isSelected}
+                      className="flex w-full items-start justify-between gap-4 px-5 py-4 text-left sm:py-5"
+                    >
+                      <div className="flex min-w-0 items-start gap-3.5">
                         <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
-                            note.source === "sample"
-                              ? "bg-zinc-800 text-zinc-400"
-                              : "bg-sky-500/15 text-sky-300"
+                          aria-hidden="true"
+                          className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border transition ${
+                            isSelected
+                              ? "border-accent bg-accent"
+                              : "border-rule-strong bg-transparent"
                           }`}
-                        >
-                          {note.source}
-                        </span>
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-serif text-lg font-medium leading-snug text-ink">
+                              {note.title}
+                            </span>
+                            {note.source === "upload" && (
+                              <span className="rounded-md border border-accent/30 bg-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-200">
+                                Uploaded
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-subtle">
+                            {note.filename}
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-1 truncate font-mono text-xs text-zinc-500">
-                        {note.filename}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-md border border-zinc-800 bg-zinc-950/70 px-2.5 py-1 text-xs text-zinc-300">
-                      {note.chunk_count}{" "}
-                      {note.chunk_count === 1 ? "section" : "sections"}
-                    </span>
-                  </button>
+                      <span className="shrink-0 pt-1 text-xs text-muted tabular-nums">
+                        {note.chunk_count}{" "}
+                        {note.chunk_count === 1 ? "section" : "sections"}
+                      </span>
+                    </button>
+
+                    {isSelected && selectedDetail?.id === note.id && (
+                      <div className="border-t border-rule pb-4 pl-11 pr-5 pt-3.5">
+                        <div className="mb-2.5 flex items-center justify-between gap-2">
+                          <span className="text-xs text-muted">
+                            {selectedChunkId === null
+                              ? "Starting from a random section (optional override)"
+                              : "Starting on selected section"}
+                          </span>
+                          {selectedChunkId !== null && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedChunkId(null)}
+                              className="text-xs font-medium text-accent hover:text-sky-300"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        {loadingDetail ? (
+                          <p className="text-xs text-subtle">Loading sections...</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedDetail.chunks.map((chunk) => {
+                              const active = chunk.id === selectedChunkId;
+                              return (
+                                <button
+                                  key={chunk.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedChunkId(active ? null : chunk.id)
+                                  }
+                                  className={`rounded-md border px-2.5 py-1 text-xs transition ${
+                                    active
+                                      ? "border-accent/70 bg-accent/15 text-ink"
+                                      : "border-rule bg-desk/70 text-muted hover:border-rule-strong hover:text-ink"
+                                  }`}
+                                >
+                                  {chunk.heading}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
           )}
 
-          {selectedDetail && (
-            <div className="mt-2 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                  Optional: Target a specific section
-                </h3>
-                {selectedChunkId !== null && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedChunkId(null)}
-                    className="text-xs text-amber-300 hover:text-amber-200"
-                  >
-                    Pick randomly
-                  </button>
-                )}
-              </div>
-              {loadingDetail ? (
-                <p className="text-xs text-zinc-500">Loading sections...</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {selectedDetail.chunks.map((chunk) => {
-                    const active = chunk.id === selectedChunkId;
-                    return (
-                      <button
-                        key={chunk.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedChunkId(active ? null : chunk.id)
-                        }
-                        className={`rounded-md border px-2.5 py-1.5 text-xs transition ${
-                          active
-                            ? "border-amber-500/70 bg-amber-500/15 text-amber-200"
-                            : "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700"
-                        }`}
-                      >
-                        {chunk.heading}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          <p className="mt-3 text-xs text-subtle">
+            Drag and drop any UTF-8 .md file onto this list to add your own notes
+            (up to 2 MB).
+          </p>
         </section>
 
-        <aside className="flex flex-col gap-6">
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-            <h2 className="mb-4 text-sm font-medium uppercase tracking-wider text-zinc-400">
-              2. Viva Language
-            </h2>
-            <div className="grid grid-cols-2 gap-2.5">
+        <aside
+          aria-label="Session setup"
+          className="rounded-2xl border border-rule bg-sheet p-6 lg:sticky lg:top-8"
+        >
+          <h2 className="text-sm font-medium text-ink">Session setup</h2>
+
+          <div className="mt-5 space-y-2.5">
+            <p className="text-xs text-muted">Language</p>
+            <div className="grid grid-cols-2 gap-2">
               {LANGUAGE_OPTIONS.map((option) => {
                 const isActive = language === option.value;
                 return (
@@ -337,69 +465,72 @@ export default function HomePage() {
                     key={option.value}
                     type="button"
                     onClick={() => setLanguage(option.value)}
-                    className={`rounded-xl border p-3 text-left transition ${
+                    aria-pressed={isActive}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition ${
                       isActive
-                        ? "border-amber-500/80 bg-amber-500/10"
-                        : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-700"
+                        ? "border-accent/70 bg-accent/12 text-ink"
+                        : "border-rule bg-desk/60 text-muted hover:border-rule-strong hover:text-ink"
                     }`}
                   >
-                    <div className="text-sm font-medium text-zinc-100">
+                    <div className="text-sm font-medium text-ink">
                       {option.label}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-500">
-                      {option.sublabel}
+                    <div className="mt-0.5 text-[11px] text-subtle">
+                      {option.hint}
                     </div>
                   </button>
                 );
               })}
             </div>
+          </div>
 
-            <div className="mt-6 border-t border-zinc-800 pt-5">
-              <h3 className="mb-3 text-xs font-medium uppercase tracking-wider text-zinc-400">
-                3. Session Length (5-min timer)
-              </h3>
-              <div className="grid grid-cols-3 gap-2">
-                {[3, 4, 5].map((count) => {
-                  const active = targetQuestions === count;
-                  return (
-                    <button
-                      key={count}
-                      type="button"
-                      onClick={() => setTargetQuestions(count)}
-                      className={`rounded-lg border py-2 text-xs font-medium transition ${
-                        active
-                          ? "border-amber-500/80 bg-amber-500/10 text-amber-200"
-                          : "border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-                      }`}
-                    >
-                      {count} Qs
-                    </button>
-                  );
-                })}
-              </div>
+          <div className="mt-6 space-y-2.5 border-t border-rule pt-5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted">Questions</span>
+              <span className="text-subtle">5-minute timer</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[3, 4, 5].map((count) => {
+                const active = targetQuestions === count;
+                return (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => setTargetQuestions(count)}
+                    aria-pressed={active}
+                    className={`rounded-lg border py-2 text-sm font-medium transition tabular-nums ${
+                      active
+                        ? "border-accent/70 bg-accent/12 text-ink"
+                        : "border-rule bg-desk/60 text-muted hover:border-rule-strong hover:text-ink"
+                    }`}
+                  >
+                    {count}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-6 border-t border-rule pt-5">
+            <div className="mb-3.5 flex items-baseline justify-between gap-2 text-xs">
+              <span className="text-muted">Selected</span>
+              <span className="truncate font-medium text-ink">
+                {selectedDetail?.title ?? "None"}
+              </span>
             </div>
 
-            <div className="mt-6 border-t border-zinc-800 pt-5">
-              <div className="mb-4 flex items-center justify-between text-xs text-zinc-400">
-                <span>Selected note</span>
-                <span className="max-w-[200px] truncate text-zinc-200">
-                  {selectedDetail?.title ?? "None"}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleStartViva}
-                disabled={selectedNoteId === null || starting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {starting
-                  ? "Generating first question..."
-                  : "Start 5-Minute Viva"}
-              </button>
-              <p className="mt-3 text-center text-[11px] text-zinc-500">
-                Voice recording capped at 30s per answer. Text fallback included.
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => void handleStartViva()}
+              disabled={selectedNoteId === null || starting || loadingNotes}
+              className="w-full rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-accent-ink transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {starting ? "Preparing first question..." : "Start viva session"}
+            </button>
+
+            <p className="mt-3 text-center text-xs text-subtle">
+              No mic handy? You can type answers inside the session.
+            </p>
           </div>
         </aside>
       </div>

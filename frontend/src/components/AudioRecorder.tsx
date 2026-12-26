@@ -1,6 +1,13 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 const MAX_RECORDING_SECONDS = 30;
 
@@ -27,6 +34,39 @@ function pickSupportedMimeType(): { mimeType: string; extension: string } {
     }
   }
   return { mimeType: "", extension: "webm" };
+}
+
+function MicIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0" />
+      <line x1="12" y1="18" x2="12" y2="21" />
+      <line x1="9" y1="21" x2="15" y2="21" />
+    </svg>
+  );
+}
+
+function StopIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="6" y="6" width="12" height="12" rx="2.5" />
+    </svg>
+  );
 }
 
 export default function AudioRecorder({
@@ -72,19 +112,22 @@ export default function AudioRecorder({
     }
   }, []);
 
-  const finishRecording = useCallback((cancel: boolean) => {
-    cancelNextStopRef.current = cancel;
-    clearTimer();
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== "inactive") {
-      recorder.stop();
-    } else {
-      stopStreamTracks();
-      setIsRecording(false);
-      onRecordingChangeRef.current(false);
-      setSecondsLeft(MAX_RECORDING_SECONDS);
-    }
-  }, [clearTimer, stopStreamTracks]);
+  const finishRecording = useCallback(
+    (cancel: boolean) => {
+      cancelNextStopRef.current = cancel;
+      clearTimer();
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        recorder.stop();
+      } else {
+        stopStreamTracks();
+        setIsRecording(false);
+        onRecordingChangeRef.current(false);
+        setSecondsLeft(MAX_RECORDING_SECONDS);
+      }
+    },
+    [clearTimer, stopStreamTracks]
+  );
 
   useEffect(() => {
     return () => {
@@ -108,7 +151,7 @@ export default function AudioRecorder({
       !navigator.mediaDevices.getUserMedia
     ) {
       setLocalError(
-        "Microphone recording is not supported in this browser. Switch to text input."
+        "This browser does not support microphone recording. Type your answer instead."
       );
       setMode("text");
       return;
@@ -152,7 +195,9 @@ export default function AudioRecorder({
         const blobType = mimeType || "audio/webm";
         const audioBlob = new Blob(recordedChunks, { type: blobType });
         if (audioBlob.size < 500) {
-          setLocalError("Recording was too short. Please try again.");
+          setLocalError(
+            "That recording was too short to hear. Try speaking for a few seconds."
+          );
           return;
         }
         void onSubmitAudioRef.current(
@@ -181,14 +226,13 @@ export default function AudioRecorder({
       onRecordingChangeRef.current(false);
       setLocalError(
         err instanceof Error
-          ? `Microphone access failed: ${err.message}. You can use text fallback instead.`
-          : "Could not access microphone. You can use text fallback instead."
+          ? `Microphone blocked (${err.message}). Allow mic access or switch to typing.`
+          : "Microphone permission was denied. Allow mic access or switch to typing."
       );
     }
   }
 
-  async function handleTextSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submitTextValue() {
     const cleaned = textAnswer.trim();
     if (!cleaned || disabled) return;
     setLocalError(null);
@@ -196,45 +240,72 @@ export default function AudioRecorder({
     setTextAnswer("");
   }
 
+  async function handleTextSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitTextValue();
+  }
+
+  function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      void submitTextValue();
+    }
+  }
+
   const progressPercent =
     ((MAX_RECORDING_SECONDS - secondsLeft) / MAX_RECORDING_SECONDS) * 100;
+  const ringRadius = 40;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset =
+    ringCircumference - (progressPercent / 100) * ringCircumference;
 
   return (
-    <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-          Your Answer
-        </h2>
-        <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950/80 p-0.5 text-xs">
+    <section
+      aria-label="Answer input"
+      className="rounded-2xl border border-rule bg-sheet p-5 sm:p-6"
+    >
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <span className="text-sm font-medium text-ink">
+          {mode === "voice" ? "Speak your answer" : "Write your answer"}
+        </span>
+        <div
+          role="tablist"
+          aria-label="Answer mode"
+          className="inline-flex rounded-lg border border-rule bg-desk p-0.5 text-xs"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "voice"}
             disabled={isRecording}
             onClick={() => {
               setMode("voice");
               setLocalError(null);
             }}
-            className={`rounded-md px-3 py-1 transition disabled:opacity-50 ${
+            className={`rounded-md px-3 py-1.5 font-medium transition disabled:opacity-50 ${
               mode === "voice"
-                ? "bg-amber-500 font-medium text-zinc-950"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-sheet-raised text-ink"
+                : "text-muted hover:text-ink"
             }`}
           >
-            Voice (30s max)
+            Voice
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "text"}
             disabled={isRecording}
             onClick={() => {
               setMode("text");
               setLocalError(null);
             }}
-            className={`rounded-md px-3 py-1 transition disabled:opacity-50 ${
+            className={`rounded-md px-3 py-1.5 font-medium transition disabled:opacity-50 ${
               mode === "text"
-                ? "bg-amber-500 font-medium text-zinc-950"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-sheet-raised text-ink"
+                : "text-muted hover:text-ink"
             }`}
           >
-            Text Fallback
+            Type instead
           </button>
         </div>
       </div>
@@ -242,70 +313,118 @@ export default function AudioRecorder({
       {localError && (
         <div
           role="alert"
-          className="mb-4 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+          className="mb-4 rounded-xl border border-miss/35 bg-miss/10 px-3.5 py-2.5 text-xs leading-relaxed text-rose-100"
         >
           {localError}
         </div>
       )}
 
       {mode === "voice" ? (
-        <div className="flex flex-col items-center gap-4 py-2">
-          {isRecording ? (
-            <>
-              <div className="flex w-full items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-2 font-medium text-red-300">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-                  Listening...
-                </span>
+        <div className="flex flex-col items-center gap-4 py-3">
+          <div className="relative flex h-24 w-24 items-center justify-center">
+            {isRecording && (
+              <>
                 <span
-                  className={`font-mono text-sm font-semibold ${
-                    secondsLeft <= 5 ? "text-red-300" : "text-amber-300"
+                  aria-hidden="true"
+                  className="voice-pulse-ring absolute inset-2 rounded-full border border-miss/50"
+                />
+                <span
+                  aria-hidden="true"
+                  className="voice-pulse-ring-delayed absolute inset-2 rounded-full border border-miss/35"
+                />
+              </>
+            )}
+
+            <svg
+              viewBox="0 0 96 96"
+              className="pointer-events-none absolute inset-0 -rotate-90"
+              aria-hidden="true"
+            >
+              <circle
+                cx="48"
+                cy="48"
+                r={ringRadius}
+                fill="none"
+                stroke="rgba(236,239,244,0.09)"
+                strokeWidth="3"
+              />
+              {isRecording && (
+                <circle
+                  cx="48"
+                  cy="48"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={secondsLeft <= 5 ? "#fb7185" : "#60a5fa"}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-[stroke-dashoffset] duration-200"
+                />
+              )}
+            </svg>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                isRecording ? finishRecording(false) : void startRecording()
+              }
+              aria-label={
+                isRecording ? "Stop recording and send answer" : "Start recording answer"
+              }
+              className={`relative z-10 flex h-16 w-16 items-center justify-center rounded-full transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ${
+                isRecording
+                  ? "bg-miss text-desk hover:bg-rose-300"
+                  : "bg-accent text-accent-ink hover:bg-sky-300"
+              }`}
+            >
+              {isRecording ? (
+                <StopIcon className="h-6 w-6" />
+              ) : (
+                <MicIcon className="h-6 w-6" />
+              )}
+            </button>
+          </div>
+
+          {isRecording ? (
+            <div className="flex flex-col items-center gap-3 text-center">
+              <p className="text-sm text-ink">
+                Listening{" "}
+                <span
+                  className={`ml-1.5 font-mono text-sm font-medium tabular-nums ${
+                    secondsLeft <= 5 ? "text-miss" : "text-accent"
                   }`}
                 >
-                  {secondsLeft}s remaining
+                  0:{secondsLeft.toString().padStart(2, "0")}
                 </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className={`h-full transition-all duration-200 ${
-                    secondsLeft <= 5 ? "bg-red-500" : "bg-amber-500"
-                  }`}
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              </p>
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => finishRecording(false)}
-                  className="rounded-xl bg-amber-500 px-6 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-amber-400"
+                  className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink transition hover:bg-sky-300"
                 >
-                  Stop &amp; Submit Answer
+                  Send answer
                 </button>
                 <button
                   type="button"
                   onClick={() => finishRecording(true)}
-                  className="rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm text-zinc-300 transition hover:border-zinc-500 hover:text-white"
+                  className="rounded-lg border border-rule-strong px-3.5 py-2 text-xs font-medium text-muted transition hover:text-ink"
                 >
-                  Cancel
+                  Discard
                 </button>
               </div>
-            </>
+            </div>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => void startRecording()}
-                disabled={disabled}
-                className="flex items-center gap-2.5 rounded-xl bg-amber-500 px-7 py-3.5 text-sm font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <span className="h-2.5 w-2.5 rounded-full bg-zinc-950" />
-                {disabled ? "Processing..." : "Record Spoken Answer"}
-              </button>
-              <p className="text-center text-xs text-zinc-500">
-                Speak in English, Hindi, Gujarati, or Hinglish. Recording stops
-                automatically at 30 seconds.
+            <div className="text-center">
+              <p className="text-sm font-medium text-ink">
+                {disabled ? "Checking your answer..." : "Tap the microphone to answer"}
               </p>
-            </>
+              <p className="mt-1 text-xs text-muted">
+                Up to 30 seconds in English, Hindi, Gujarati, or Hinglish.
+              </p>
+            </div>
           )}
         </div>
       ) : (
@@ -313,21 +432,22 @@ export default function AudioRecorder({
           <textarea
             value={textAnswer}
             onChange={(event) => setTextAnswer(event.target.value)}
+            onKeyDown={handleTextareaKeyDown}
             disabled={disabled}
             rows={4}
-            placeholder="Explain the concept in your own words (English, Hindi, Gujarati, or Hinglish)..."
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/70 focus:outline-none disabled:opacity-50"
+            placeholder="Explain the idea in your own words..."
+            className="w-full resize-y rounded-xl border border-rule bg-desk px-4 py-3 text-sm leading-relaxed text-ink placeholder:text-subtle focus:border-accent/70 focus:outline-none disabled:opacity-50"
           />
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] text-zinc-500">
-              Uses the same examiner feedback + Bulbul voice pipeline without a mic.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-subtle">
+              Press Ctrl+Enter to send
+            </span>
             <button
               type="submit"
               disabled={disabled || !textAnswer.trim()}
-              className="shrink-0 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {disabled ? "Thinking..." : "Submit Answer"}
+              {disabled ? "Checking..." : "Send answer"}
             </button>
           </div>
         </form>
