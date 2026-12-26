@@ -198,12 +198,19 @@ export default function AudioPlayer({
                 el.currentTime = Math.max(0, el.currentTime - 3);
               }
             }}
-            className="group relative h-2 w-full cursor-pointer overflow-hidden rounded-full bg-white/10"
+            className="group relative flex h-4 w-full cursor-pointer items-center"
           >
-            <div
-              className="h-full rounded-full bg-accent transition-[width] duration-100 group-hover:bg-sky-300"
-              style={{ width: `${progressPct}%` }}
-            />
+            <div className="relative h-1.5 w-full rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-accent transition-[width] duration-100 group-hover:bg-sky-300"
+                style={{ width: `${progressPct}%` }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink opacity-0 shadow transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                style={{ left: `${progressPct}%` }}
+              />
+            </div>
           </div>
         </div>
       </div>

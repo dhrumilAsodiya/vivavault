@@ -39,7 +39,7 @@ export default function HomePage() {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedNoteId, setSelectedNoteId] = useState<number | null>(null);
-  const [selectedDetail, setSelectedDetail] = useState<NoteDetail | null>(null);
+  const [detailsById, setDetailsById] = useState<Record<number, NoteDetail>>({});
   const [selectedChunkId, setSelectedChunkId] = useState<number | null>(null);
   const [language, setLanguage] = useState<LanguageChoice>("english");
   const [targetQuestions, setTargetQuestions] = useState<number>(5);
@@ -67,6 +67,19 @@ export default function HomePage() {
         setHealth(healthData);
         if (notesData.length > 0) {
           setSelectedNoteId(notesData[0].id);
+          // Preload section lists so switching books is instant with zero flicker.
+          const toPreload = notesData.slice(0, 12);
+          const preloaded = await Promise.all(
+            toPreload.map((note) =>
+              fetchNoteDetail(note.id).catch(() => null)
+            )
+          );
+          if (!active) return;
+          const cache: Record<number, NoteDetail> = {};
+          for (const item of preloaded) {
+            if (item) cache[item.id] = item;
+          }
+          setDetailsById(cache);
         }
       } catch (err) {
         if (!active) return;
@@ -85,18 +98,26 @@ export default function HomePage() {
     };
   }, []);
 
+  const selectedDetail =
+    selectedNoteId !== null ? detailsById[selectedNoteId] ?? null : null;
+
   useEffect(() => {
-    if (selectedNoteId === null) {
-      setSelectedDetail(null);
+    setSelectedChunkId(null);
+  }, [selectedNoteId]);
+
+  useEffect(() => {
+    if (selectedNoteId === null || detailsById[selectedNoteId]) {
+      setLoadingDetail(false);
       return;
     }
     let active = true;
     async function loadDetail(noteId: number) {
       setLoadingDetail(true);
-      setSelectedChunkId(null);
       try {
         const detail = await fetchNoteDetail(noteId);
-        if (active) setSelectedDetail(detail);
+        if (active) {
+          setDetailsById((prev) => ({ ...prev, [noteId]: detail }));
+        }
       } catch (err) {
         if (active) {
           setError(
@@ -111,7 +132,7 @@ export default function HomePage() {
     return () => {
       active = false;
     };
-  }, [selectedNoteId]);
+  }, [selectedNoteId, detailsById]);
 
   const filteredNotes = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -137,8 +158,8 @@ export default function HomePage() {
       const updatedNotes = await fetchNotes();
       setNotes(updatedNotes);
       setSearchQuery("");
+      setDetailsById((prev) => ({ ...prev, [uploaded.id]: uploaded }));
       setSelectedNoteId(uploaded.id);
-      setSelectedDetail(uploaded);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Upload failed. Check that the file is UTF-8 Markdown."
@@ -391,55 +412,71 @@ export default function HomePage() {
                         {note.chunk_count === 1 ? "section" : "sections"}
                       </span>
                     </button>
-
-                    {isSelected && selectedDetail?.id === note.id && (
-                      <div className="border-t border-rule pb-4 pl-11 pr-5 pt-3.5">
-                        <div className="mb-2.5 flex items-center justify-between gap-2">
-                          <span className="text-xs text-muted">
-                            {selectedChunkId === null
-                              ? "Starting from a random section (optional override)"
-                              : "Starting on selected section"}
-                          </span>
-                          {selectedChunkId !== null && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedChunkId(null)}
-                              className="text-xs font-medium text-accent hover:text-sky-300"
-                            >
-                              Reset
-                            </button>
-                          )}
-                        </div>
-                        {loadingDetail ? (
-                          <p className="text-xs text-subtle">Loading sections...</p>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {selectedDetail.chunks.map((chunk) => {
-                              const active = chunk.id === selectedChunkId;
-                              return (
-                                <button
-                                  key={chunk.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedChunkId(active ? null : chunk.id)
-                                  }
-                                  className={`rounded-md border px-2.5 py-1 text-xs transition ${
-                                    active
-                                      ? "border-accent/70 bg-accent/15 text-ink"
-                                      : "border-rule bg-desk/70 text-muted hover:border-rule-strong hover:text-ink"
-                                  }`}
-                                >
-                                  {chunk.heading}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {selectedNoteId !== null && (
+            <div className="mt-4 min-h-[88px] rounded-2xl border border-rule bg-sheet/70 p-4 sm:p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-medium text-ink">
+                    Starting section
+                    {selectedDetail ? (
+                      <span className="ml-2 font-normal text-subtle">
+                        {selectedDetail.title}
+                      </span>
+                    ) : null}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {selectedChunkId === null
+                      ? "Leave unselected to start on a random section."
+                      : "Session opens on the highlighted section."}
+                  </p>
+                </div>
+                {selectedChunkId !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChunkId(null)}
+                    className="text-xs font-medium text-accent hover:text-sky-300"
+                  >
+                    Reset to random
+                  </button>
+                )}
+              </div>
+
+              {loadingDetail && !selectedDetail ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="h-7 w-28 rounded-md bg-white/[0.05]" />
+                  <span className="h-7 w-36 rounded-md bg-white/[0.05]" />
+                  <span className="h-7 w-24 rounded-md bg-white/[0.05]" />
+                </div>
+              ) : selectedDetail ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedDetail.chunks.map((chunk) => {
+                    const active = chunk.id === selectedChunkId;
+                    return (
+                      <button
+                        key={chunk.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setSelectedChunkId(active ? null : chunk.id)
+                        }
+                        className={`rounded-md border px-2.5 py-1.5 text-xs transition ${
+                          active
+                            ? "border-accent/70 bg-accent/15 text-ink"
+                            : "border-rule bg-desk/70 text-muted hover:border-rule-strong hover:text-ink"
+                        }`}
+                      >
+                        {chunk.heading}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           )}
 

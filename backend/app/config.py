@@ -48,6 +48,11 @@ TTS_MAX_CHARS: Final[int] = 2400
 MAX_AUDIO_SECONDS: Final[int] = 30
 MAX_AUDIO_BYTES: Final[int] = 10 * 1024 * 1024
 
+# Basic rate limits for Sarvam-credit endpoints (0 disables a specific cap).
+RATE_LIMIT_PER_MINUTE: Final[int] = int(os.environ.get("RATE_LIMIT_PER_MINUTE", "12"))
+RATE_LIMIT_PER_DAY: Final[int] = int(os.environ.get("RATE_LIMIT_PER_DAY", "60"))
+RATE_LIMIT_GLOBAL_PER_DAY: Final[int] = int(os.environ.get("RATE_LIMIT_GLOBAL_PER_DAY", "300"))
+
 # Default Bulbul speakers per language code (verified via docs.sarvam.ai;
 # test with backend/test_voice_phase2.py and adjust Gujarati/others if desired).
 TTS_SPEAKERS_V4: Final[dict[str, str]] = {

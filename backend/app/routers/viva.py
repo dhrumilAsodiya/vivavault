@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
 from app.config import MAX_AUDIO_BYTES
 from app.models import (
@@ -11,6 +11,7 @@ from app.models import (
     VivaStartRequest,
     VivaSummaryResponse,
 )
+from app.rate_limit import enforce_sarvam_rate_limit
 from app.services.sarvam_client import SarvamConfigurationError, SarvamServiceError
 from app.services.viva_engine import (
     BadInputError,
@@ -26,7 +27,12 @@ from app.services.viva_engine import (
 router = APIRouter(prefix="/api/viva", tags=["viva"])
 
 
-@router.post("/start", response_model=VivaSessionResponse, status_code=201)
+@router.post(
+    "/start",
+    response_model=VivaSessionResponse,
+    status_code=201,
+    dependencies=[Depends(enforce_sarvam_rate_limit)],
+)
 async def start_viva(payload: VivaStartRequest) -> VivaSessionResponse:
     try:
         return await start_viva_session(
@@ -44,7 +50,11 @@ async def start_viva(payload: VivaStartRequest) -> VivaSessionResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/answer", response_model=VivaAnswerResponse)
+@router.post(
+    "/answer",
+    response_model=VivaAnswerResponse,
+    dependencies=[Depends(enforce_sarvam_rate_limit)],
+)
 async def answer_viva(
     session_id: int = Form(...),
     text_answer: str | None = Form(None),
@@ -98,7 +108,12 @@ def finish_viva_session(session_id: int) -> VivaSummaryResponse:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.post("/{session_id}/retry-weak", response_model=VivaSessionResponse, status_code=201)
+@router.post(
+    "/{session_id}/retry-weak",
+    response_model=VivaSessionResponse,
+    status_code=201,
+    dependencies=[Depends(enforce_sarvam_rate_limit)],
+)
 async def retry_weak_spots(session_id: int) -> VivaSessionResponse:
     try:
         return await retry_weak_spots_session(session_id)
