@@ -44,6 +44,22 @@ DECISIONS_MODEL: Final[str] = "sarvam-prism"
 TTS_MODEL: Final[str] = "bulbul:v4-flash"
 TTS_FALLBACK_MODEL: Final[str] = "bulbul:v3"
 SARVAM_TIMEOUT_SECONDS: Final[float] = 30.0
+TTS_MAX_CHARS: Final[int] = 2400
+MAX_AUDIO_SECONDS: Final[int] = 30
+MAX_AUDIO_BYTES: Final[int] = 10 * 1024 * 1024
+
+# Default Bulbul speakers per language code (verified via docs.sarvam.ai;
+# test with backend/test_voice_phase2.py and adjust Gujarati/others if desired).
+TTS_SPEAKERS_V4: Final[dict[str, str]] = {
+    "en-IN": "simran_en_customer",
+    "hi-IN": "kavya_hi_conversational",
+    "gu-IN": "shubh_enhi_ads",
+}
+TTS_SPEAKERS_V3: Final[dict[str, str]] = {
+    "en-IN": "simran",
+    "hi-IN": "kavya",
+    "gu-IN": "ratan",
+}
 
 # "Hinglish" is a UI choice, not a BCP-47 language code.
 LANGUAGE_CONFIG: Final[dict[str, dict[str, str]]] = {
@@ -51,24 +67,24 @@ LANGUAGE_CONFIG: Final[dict[str, dict[str, str]]] = {
         "label": "English",
         "stt_language_code": "en-IN",
         "tts_language_code": "en-IN",
-        "prompt_instruction": "Ask the question in clear, natural English.",
+        "prompt_instruction": "Respond in clear, natural English.",
     },
     "hindi": {
         "label": "Hindi",
         "stt_language_code": "hi-IN",
         "tts_language_code": "hi-IN",
-        "prompt_instruction": "Ask the question in natural Hindi (Devanagari script), keeping standard technical terms in English if students normally use them.",
+        "prompt_instruction": "Respond in natural Hindi (Devanagari script), keeping standard technical terms in English if students normally use them.",
     },
     "gujarati": {
         "label": "Gujarati",
         "stt_language_code": "gu-IN",
         "tts_language_code": "gu-IN",
-        "prompt_instruction": "Ask the question in natural Gujarati script, keeping standard technical terms in English if students normally use them.",
+        "prompt_instruction": "Respond in natural Gujarati script, keeping standard technical terms in English if students normally use them.",
     },
     "hinglish": {
         "label": "Hinglish",
         "stt_language_code": "hi-IN",
         "tts_language_code": "hi-IN",
-        "prompt_instruction": "Ask the question in natural conversational Hinglish (mix of everyday Hindi in Roman script and English technical terms, like an Indian engineering professor).",
+        "prompt_instruction": "Respond in natural conversational Hinglish (mix of everyday Hindi in Roman script and English technical terms, like an Indian engineering professor).",
     },
 }

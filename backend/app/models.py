@@ -61,3 +61,16 @@ class VivaSessionResponse(BaseModel):
     model_used: str | None = None
     turns: list[VivaTurnOut]
     created_at: str
+
+
+class VivaAnswerResponse(BaseModel):
+    session: VivaSessionResponse
+    answered_turn: VivaTurnOut
+    next_turn: VivaTurnOut
+    input_mode: Literal["audio", "text"]
+    detected_language: str | None = None
+    audio_base64: str | None = None
+    audio_mime_type: str = "audio/wav"
+    tts_model_used: str | None = None
+    tts_speaker_used: str | None = None
+    tts_error: str | None = None

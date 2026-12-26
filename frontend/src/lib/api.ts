@@ -50,6 +50,19 @@ export interface VivaSessionResponse {
   created_at: string;
 }
 
+export interface VivaAnswerResponse {
+  session: VivaSessionResponse;
+  answered_turn: VivaTurnOut;
+  next_turn: VivaTurnOut;
+  input_mode: "audio" | "text";
+  detected_language: string | null;
+  audio_base64: string | null;
+  audio_mime_type: string;
+  tts_model_used: string | null;
+  tts_speaker_used: string | null;
+  tts_error: string | null;
+}
+
 export interface HealthResponse {
   status: string;
   sarvam_key_configured: boolean;
@@ -156,4 +169,37 @@ export async function fetchVivaSession(
     throw new Error(await parseError(response));
   }
   return (await response.json()) as VivaSessionResponse;
+}
+
+export interface SubmitVivaAnswerInput {
+  sessionId: number;
+  audioBlob?: Blob;
+  audioFilename?: string;
+  textAnswer?: string;
+}
+
+export async function submitVivaAnswer(
+  input: SubmitVivaAnswerInput
+): Promise<VivaAnswerResponse> {
+  const formData = new FormData();
+  formData.append("session_id", String(input.sessionId));
+  if (input.audioBlob) {
+    formData.append(
+      "audio",
+      input.audioBlob,
+      input.audioFilename ?? "answer.webm"
+    );
+  }
+  if (input.textAnswer !== undefined && input.textAnswer.trim() !== "") {
+    formData.append("text_answer", input.textAnswer.trim());
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/viva/answer`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as VivaAnswerResponse;
 }

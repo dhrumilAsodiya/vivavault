@@ -5,12 +5,26 @@ import random
 
 from app.config import LANGUAGE_CONFIG
 from app.db import db_session, parse_json_list
-from app.models import LanguageChoice, VivaSessionResponse, VivaTurnOut
-from app.services.sarvam_client import generate_viva_question
+from app.models import (
+    LanguageChoice,
+    VivaAnswerResponse,
+    VivaSessionResponse,
+    VivaTurnOut,
+)
+from app.services.sarvam_client import (
+    generate_viva_question,
+    generate_viva_response,
+    synthesize_speech,
+    transcribe_audio,
+)
 
 
 class NotFoundError(LookupError):
     """Raised when a requested note, chunk, or session does not exist."""
+
+
+class BadInputError(ValueError):
+    """Raised when an answer request is missing both audio and text."""
 
 
 def _pick_chunk(note_id: int, requested_chunk_id: int | None) -> dict[str, object]:
@@ -40,7 +54,7 @@ def _pick_chunk(note_id: int, requested_chunk_id: int | None) -> dict[str, objec
         if not rows:
             raise NotFoundError("This note has no readable sections.")
 
-        # Prefer richer subsection chunks (>= 120 chars) so the first question has substance.
+        # Prefer richer subsection chunks (>= 120 chars) so questions have substance.
         rich_rows = [row for row in rows if len(str(row["content"])) >= 120]
         chosen = random.choice(rich_rows if rich_rows else rows)
         return dict(chosen)
@@ -58,7 +72,6 @@ async def start_viva_session(
         ).fetchone()
         if note_row is None:
             raise NotFoundError(f"Note {note_id} not found.")
-        note_title = str(note_row["title"])
 
     chunk = _pick_chunk(note_id=note_id, requested_chunk_id=chunk_id)
     generated = await generate_viva_question(
@@ -96,6 +109,140 @@ async def start_viva_session(
     session = get_viva_session(session_id)
     session.model_used = generated.model_used
     return session
+
+
+async def submit_viva_answer(
+    *,
+    session_id: int,
+    audio_bytes: bytes | None = None,
+    audio_filename: str = "answer.webm",
+    text_answer: str | None = None,
+) -> VivaAnswerResponse:
+    cleaned_text = (text_answer or "").strip()
+    if not audio_bytes and not cleaned_text:
+        raise BadInputError("Provide either a voice recording or a text answer.")
+
+    with db_session() as conn:
+        session_row = conn.execute(
+            "SELECT id, note_id, language, status FROM viva_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if session_row is None:
+            raise NotFoundError(f"Viva session {session_id} not found.")
+
+        turn_row = conn.execute(
+            """
+            SELECT
+                t.id,
+                t.turn_index,
+                t.chunk_id,
+                t.question,
+                t.key_points_json,
+                c.heading_path,
+                c.content AS source_snippet
+            FROM viva_turns t
+            JOIN chunks c ON c.id = t.chunk_id
+            WHERE t.session_id = ? AND t.user_transcript IS NULL
+            ORDER BY t.turn_index DESC
+            LIMIT 1
+            """,
+            (session_id,),
+        ).fetchone()
+        if turn_row is None:
+            raise NotFoundError("No pending question found in this viva session.")
+
+    language_key = str(session_row["language"])
+    if language_key not in LANGUAGE_CONFIG:
+        language_key = "english"
+    lang_info = LANGUAGE_CONFIG[language_key]
+
+    detected_language: str | None = None
+    input_mode: str = "text"
+    transcript: str = cleaned_text
+
+    if audio_bytes:
+        input_mode = "audio"
+        stt_result = await transcribe_audio(
+            audio_bytes=audio_bytes,
+            filename=audio_filename,
+            language_code="unknown",
+        )
+        transcript = stt_result.transcript.strip()
+        detected_language = stt_result.language_code
+        if not transcript:
+            raise BadInputError(
+                "Could not hear any speech in the recording. Please try speaking again or use the text box."
+            )
+
+    expected_key_points = parse_json_list(turn_row["key_points_json"])
+    viva_reply = await generate_viva_response(
+        heading_path=str(turn_row["heading_path"]),
+        note_chunk=str(turn_row["source_snippet"]),
+        previous_question=str(turn_row["question"]),
+        expected_key_points=expected_key_points,
+        user_transcript=transcript,
+        language=language_key,
+    )
+
+    answered_turn_id = int(turn_row["id"])
+    next_turn_index = int(turn_row["turn_index"]) + 1
+    chunk_id = int(turn_row["chunk_id"])
+
+    with db_session() as conn:
+        conn.execute(
+            """
+            UPDATE viva_turns
+            SET user_transcript = ?, feedback = ?, missed_points_json = ?
+            WHERE id = ?
+            """,
+            (
+                transcript,
+                viva_reply.feedback,
+                json.dumps(viva_reply.missed_points, ensure_ascii=False),
+                answered_turn_id,
+            ),
+        )
+        cursor = conn.execute(
+            """
+            INSERT INTO viva_turns (
+                session_id, chunk_id, turn_index, question, key_points_json
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                chunk_id,
+                next_turn_index,
+                viva_reply.followup_question,
+                json.dumps(viva_reply.followup_key_points, ensure_ascii=False),
+            ),
+        )
+        next_turn_id = int(cursor.lastrowid)
+
+    spoken_text = f"{viva_reply.feedback} {viva_reply.followup_question}".strip()
+    speech = await synthesize_speech(
+        text=spoken_text,
+        language_code=lang_info["tts_language_code"],
+    )
+
+    session = get_viva_session(session_id)
+    session.model_used = viva_reply.model_used
+
+    answered_turn = next(turn for turn in session.turns if turn.id == answered_turn_id)
+    next_turn = next(turn for turn in session.turns if turn.id == next_turn_id)
+
+    return VivaAnswerResponse(
+        session=session,
+        answered_turn=answered_turn,
+        next_turn=next_turn,
+        input_mode=input_mode,  # type: ignore[arg-type]
+        detected_language=detected_language,
+        audio_base64=speech.audio_base64,
+        audio_mime_type=speech.mime_type,
+        tts_model_used=speech.model_used,
+        tts_speaker_used=speech.speaker_used,
+        tts_error=speech.error,
+    )
 
 
 def get_viva_session(session_id: int) -> VivaSessionResponse:
