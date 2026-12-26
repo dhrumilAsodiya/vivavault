@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from sarvamai import AsyncSarvamAI
 
 from app.config import (
+    DECISIONS_MODEL,
     LANGUAGE_CONFIG,
     LLM_MODEL,
     SARVAM_API_KEY,
@@ -20,6 +21,40 @@ from app.config import (
     TTS_MODEL,
     TTS_SPEAKERS_V3,
     TTS_SPEAKERS_V4,
+)
+
+# Verified rubric from vivavault-later/docs/scoring.md (6/6 matched live on sarvam-prism).
+PRISM_LABELS: tuple[str, str, str] = (
+    "Complete",
+    "Partial",
+    "Missed Key Concept",
+)
+
+PRISM_CRITERIA: dict[str, str] = {
+    "Complete": (
+        "The student accurately covers all or nearly all expected key points "
+        "(roughly 80-100%, or at least 3 of 4 / 4 of 4 key points) with no "
+        "major factual errors. Minor wording differences or omitted trivial "
+        "details are fine."
+    ),
+    "Partial": (
+        "The student demonstrates real understanding of the topic and covers "
+        "some expected key points (roughly 35-75%, e.g. 1-2 of 4 key points), "
+        "but misses at least one major concept, mixes up an important detail, "
+        "or gives an incomplete explanation."
+    ),
+    "Missed Key Concept": (
+        "The student fails to cover the core idea (0-30% of expected key points), "
+        "is factually wrong on the central concept, gives a vague tautology, "
+        "answers the wrong question, or says they do not know."
+    ),
+}
+
+PRISM_INSTRUCTIONS = (
+    "Evaluate how accurately and completely student_answer addresses the viva "
+    "question using ONLY expected_key_points and note_section as ground truth. "
+    "Ignore writing polish or casual spoken grammar; judge conceptual accuracy "
+    "and coverage."
 )
 
 logger = logging.getLogger(__name__)
@@ -49,6 +84,15 @@ class TranscriptResult:
     transcript: str
     language_code: str | None
     model_used: str
+
+
+@dataclass(frozen=True)
+class PrismScoreResult:
+    label: str | None
+    confidence: float | None
+    probabilities: dict[str, float]
+    model_used: str | None
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +252,75 @@ async def generate_viva_question(
     )
 
 
+async def score_explanation(
+    heading_path: str,
+    note_chunk: str,
+    question: str,
+    expected_key_points: list[str],
+    user_transcript: str,
+) -> PrismScoreResult:
+    """Classify answer mastery via Sarvam Prism (sarvam-prism decisions API).
+
+    Never raises: on failure, returns label=None and populates error so the caller
+    still delivers LLM feedback and the follow-up question.
+    """
+    try:
+        client = _get_client()
+    except SarvamConfigurationError as exc:
+        return PrismScoreResult(
+            label=None,
+            confidence=None,
+            probabilities={},
+            model_used=None,
+            error=str(exc),
+        )
+
+    state = {
+        "section": heading_path,
+        "note_section": note_chunk[:3500],
+        "question": question,
+        "expected_key_points": expected_key_points,
+        "student_answer": user_transcript,
+    }
+
+    try:
+        response = await client.decisions.create(
+            model=DECISIONS_MODEL,
+            state=state,
+            questions={
+                "mastery": {
+                    "type": "choice",
+                    "instructions": PRISM_INSTRUCTIONS,
+                    "criteria": PRISM_CRITERIA,
+                }
+            },
+        )
+        answer = response.answers["mastery"]
+        label = str(answer.choice)
+        confidence = round(float(answer.confidence), 4)
+        raw_probs = dict(answer.probabilities)
+        probabilities = {
+            option: round(float(raw_probs.get(option, 0.0)), 4)
+            for option in PRISM_LABELS
+        }
+        return PrismScoreResult(
+            label=label,
+            confidence=confidence,
+            probabilities=probabilities,
+            model_used=str(getattr(response, "model", None) or DECISIONS_MODEL),
+            error=None,
+        )
+    except Exception as exc:
+        logger.warning("Prism scoring failed (%s): %s", DECISIONS_MODEL, exc)
+        return PrismScoreResult(
+            label=None,
+            confidence=None,
+            probabilities={},
+            model_used=None,
+            error=f"Scoring unavailable ({exc})",
+        )
+
+
 async def generate_viva_response(
     heading_path: str,
     note_chunk: str,
@@ -215,6 +328,7 @@ async def generate_viva_response(
     expected_key_points: list[str],
     user_transcript: str,
     language: str,
+    prism_result: PrismScoreResult | None = None,
 ) -> GeneratedVivaResponse:
     """Generate concise spoken-friendly examiner feedback, missed points, and 1 grounded follow-up question."""
     lang_info = LANGUAGE_CONFIG.get(language, LANGUAGE_CONFIG["english"])
@@ -232,6 +346,16 @@ async def generate_viva_response(
         'Respond strictly with valid JSON in this exact shape: {"feedback": "...", "missed_points": ["..."], "followup_question": "...", "followup_key_points": ["...", "...", "..."]}.'
     )
 
+    prism_block = ""
+    if prism_result and prism_result.label:
+        probs_summary = ", ".join(
+            f"{k}: {v:.2f}" for k, v in prism_result.probabilities.items()
+        )
+        prism_block = (
+            f"\n\nAutomated Mastery Score (Sarvam Prism): {prism_result.label} "
+            f"({probs_summary}). Align the tone and depth of your feedback and follow-up accordingly."
+        )
+
     points_block = "\n".join(f"- {point}" for point in expected_key_points)
     user_prompt = (
         f"Section: {heading_path}\n\n"
@@ -239,6 +363,7 @@ async def generate_viva_response(
         f"Question Asked:\n{previous_question}\n\n"
         f"Expected Key Points:\n{points_block}\n\n"
         f"Student Answer:\n{user_transcript}"
+        f"{prism_block}"
     )
 
     try:

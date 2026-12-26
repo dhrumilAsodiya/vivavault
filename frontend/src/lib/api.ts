@@ -23,6 +23,13 @@ export interface NoteDetail extends NoteSummary {
   chunks: ChunkOut[];
 }
 
+export interface PrismScoreOut {
+  label: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+  model_used: string;
+}
+
 export interface VivaTurnOut {
   id: number;
   turn_index: number;
@@ -34,6 +41,7 @@ export interface VivaTurnOut {
   source_snippet: string;
   user_transcript: string | null;
   prism_label: string | null;
+  prism_scores: PrismScoreOut | null;
   feedback: string | null;
   missed_points: string[];
 }
@@ -56,6 +64,7 @@ export interface VivaAnswerResponse {
   next_turn: VivaTurnOut;
   input_mode: "audio" | "text";
   detected_language: string | null;
+  prism_error: string | null;
   audio_base64: string | null;
   audio_mime_type: string;
   tts_model_used: string | null;

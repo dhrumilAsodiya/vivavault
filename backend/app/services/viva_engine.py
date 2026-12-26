@@ -7,6 +7,7 @@ from app.config import LANGUAGE_CONFIG
 from app.db import db_session, parse_json_list
 from app.models import (
     LanguageChoice,
+    PrismScoreOut,
     VivaAnswerResponse,
     VivaSessionResponse,
     VivaTurnOut,
@@ -14,9 +15,41 @@ from app.models import (
 from app.services.sarvam_client import (
     generate_viva_question,
     generate_viva_response,
+    score_explanation,
     synthesize_speech,
     transcribe_audio,
 )
+
+
+def _parse_prism_scores(
+    prism_label: str | None,
+    raw_json: str | None,
+) -> PrismScoreOut | None:
+    if not prism_label or not raw_json:
+        return None
+    try:
+        data = json.loads(raw_json)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw_probs = data.get("probabilities")
+    if not isinstance(raw_probs, dict):
+        return None
+    probabilities = {
+        str(key): float(value)
+        for key, value in raw_probs.items()
+        if isinstance(value, (int, float))
+    }
+    raw_confidence = data.get("confidence", 0.0)
+    confidence = float(raw_confidence) if isinstance(raw_confidence, (int, float)) else 0.0
+    model_used = str(data.get("model", "sarvam-prism"))
+    return PrismScoreOut(
+        label=prism_label,
+        confidence=confidence,
+        probabilities=probabilities,
+        model_used=model_used,
+    )
 
 
 class NotFoundError(LookupError):
@@ -175,6 +208,14 @@ async def submit_viva_answer(
             )
 
     expected_key_points = parse_json_list(turn_row["key_points_json"])
+    prism_result = await score_explanation(
+        heading_path=str(turn_row["heading_path"]),
+        note_chunk=str(turn_row["source_snippet"]),
+        question=str(turn_row["question"]),
+        expected_key_points=expected_key_points,
+        user_transcript=transcript,
+    )
+
     viva_reply = await generate_viva_response(
         heading_path=str(turn_row["heading_path"]),
         note_chunk=str(turn_row["source_snippet"]),
@@ -182,21 +223,40 @@ async def submit_viva_answer(
         expected_key_points=expected_key_points,
         user_transcript=transcript,
         language=language_key,
+        prism_result=prism_result,
     )
 
     answered_turn_id = int(turn_row["id"])
     next_turn_index = int(turn_row["turn_index"]) + 1
     chunk_id = int(turn_row["chunk_id"])
 
+    prism_scores_json: str | None = None
+    if prism_result.label is not None:
+        prism_scores_json = json.dumps(
+            {
+                "probabilities": prism_result.probabilities,
+                "confidence": prism_result.confidence or 0.0,
+                "model": prism_result.model_used or "sarvam-prism",
+            },
+            ensure_ascii=False,
+        )
+
     with db_session() as conn:
         conn.execute(
             """
             UPDATE viva_turns
-            SET user_transcript = ?, feedback = ?, missed_points_json = ?
+            SET
+                user_transcript = ?,
+                prism_label = ?,
+                prism_scores_json = ?,
+                feedback = ?,
+                missed_points_json = ?
             WHERE id = ?
             """,
             (
                 transcript,
+                prism_result.label,
+                prism_scores_json,
                 viva_reply.feedback,
                 json.dumps(viva_reply.missed_points, ensure_ascii=False),
                 answered_turn_id,
@@ -237,6 +297,7 @@ async def submit_viva_answer(
         next_turn=next_turn,
         input_mode=input_mode,  # type: ignore[arg-type]
         detected_language=detected_language,
+        prism_error=prism_result.error,
         audio_base64=speech.audio_base64,
         audio_mime_type=speech.mime_type,
         tts_model_used=speech.model_used,
@@ -269,6 +330,7 @@ def get_viva_session(session_id: int) -> VivaSessionResponse:
                 t.key_points_json,
                 t.user_transcript,
                 t.prism_label,
+                t.prism_scores_json,
                 t.feedback,
                 t.missed_points_json,
                 c.heading,
@@ -299,6 +361,7 @@ def get_viva_session(session_id: int) -> VivaSessionResponse:
             source_snippet=str(row["source_snippet"]),
             user_transcript=row["user_transcript"],
             prism_label=row["prism_label"],
+            prism_scores=_parse_prism_scores(row["prism_label"], row["prism_scores_json"]),
             feedback=row["feedback"],
             missed_points=parse_json_list(row["missed_points_json"]),
         )

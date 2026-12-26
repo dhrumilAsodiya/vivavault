@@ -36,6 +36,13 @@ class VivaStartRequest(BaseModel):
     chunk_id: int | None = None
 
 
+class PrismScoreOut(BaseModel):
+    label: str
+    confidence: float
+    probabilities: dict[str, float]
+    model_used: str = "sarvam-prism"
+
+
 class VivaTurnOut(BaseModel):
     id: int
     turn_index: int
@@ -47,6 +54,7 @@ class VivaTurnOut(BaseModel):
     source_snippet: str
     user_transcript: str | None = None
     prism_label: str | None = None
+    prism_scores: PrismScoreOut | None = None
     feedback: str | None = None
     missed_points: list[str] = Field(default_factory=list)
 
@@ -69,6 +77,7 @@ class VivaAnswerResponse(BaseModel):
     next_turn: VivaTurnOut
     input_mode: Literal["audio", "text"]
     detected_language: str | None = None
+    prism_error: str | None = None
     audio_base64: str | None = None
     audio_mime_type: str = "audio/wav"
     tts_model_used: str | None = None

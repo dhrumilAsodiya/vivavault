@@ -5,6 +5,12 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import AudioPlayer from "@/components/AudioPlayer";
 import AudioRecorder from "@/components/AudioRecorder";
+import CitationDrawer, {
+  type CitationPayload,
+} from "@/components/CitationDrawer";
+import PrismScoreCard, {
+  getPrismBadgeClass,
+} from "@/components/PrismScoreCard";
 import {
   fetchVivaSession,
   submitVivaAnswer,
@@ -42,7 +48,9 @@ export default function VivaRoomPage() {
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [showKeyPoints, setShowKeyPoints] = useState<boolean>(false);
-  const [showSource, setShowSource] = useState<boolean>(false);
+  const [activeCitation, setActiveCitation] = useState<CitationPayload | null>(
+    null
+  );
 
   useEffect(() => {
     if (!Number.isInteger(sessionId) || sessionId <= 0) {
@@ -196,7 +204,7 @@ export default function VivaRoomPage() {
             <section className="flex flex-col gap-4 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
                 <span>Previous Answer (Q{lastCompletedTurn.turn_index + 1})</span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {latestAnswer?.answered_turn.id === lastCompletedTurn.id &&
                     latestAnswer.input_mode === "audio" && (
                       <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-300">
@@ -206,8 +214,34 @@ export default function VivaRoomPage() {
                           : ""}
                       </span>
                     )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveCitation({
+                        title: `Q${lastCompletedTurn.turn_index + 1}`,
+                        noteTitle: session.note_title,
+                        headingPath: lastCompletedTurn.heading_path,
+                        sourceSnippet: lastCompletedTurn.source_snippet,
+                        question: lastCompletedTurn.question,
+                        missedPoints: lastCompletedTurn.missed_points,
+                        keyPoints: lastCompletedTurn.key_points,
+                      })
+                    }
+                    className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:border-amber-500/60 hover:text-amber-200"
+                  >
+                    View Citation
+                  </button>
                 </div>
               </div>
+
+              <PrismScoreCard
+                score={lastCompletedTurn.prism_scores}
+                prismError={
+                  latestAnswer?.answered_turn.id === lastCompletedTurn.id
+                    ? latestAnswer.prism_error
+                    : null
+                }
+              />
 
               <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-4">
                 <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
@@ -295,8 +329,8 @@ export default function VivaRoomPage() {
                 </ul>
               ) : (
                 <p className="mt-3 text-xs text-zinc-500">
-                  Hidden to avoid spoiling your answer. Used to guide feedback
-                  now and Prism scoring in Phase 3.
+                  Hidden to avoid spoiling your answer. Graded automatically by
+                  Sarvam Prism when you submit.
                 </p>
               )}
             </div>
@@ -304,26 +338,31 @@ export default function VivaRoomPage() {
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-                  Source Note Snippet
+                  Source Note Citation
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setShowSource((prev) => !prev)}
+                  onClick={() =>
+                    setActiveCitation({
+                      title: `Q${currentTurn.turn_index + 1}`,
+                      noteTitle: session.note_title,
+                      headingPath: currentTurn.heading_path,
+                      sourceSnippet: currentTurn.source_snippet,
+                      question: currentTurn.question,
+                      missedPoints: [],
+                      keyPoints: currentTurn.key_points,
+                      hideKeyPoints: !showKeyPoints,
+                    })
+                  }
                   className="text-xs text-amber-300 hover:text-amber-200"
                 >
-                  {showSource ? "Hide" : "Inspect"}
+                  Open Drawer
                 </button>
               </div>
-              {showSource ? (
-                <pre className="mt-3 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-lg bg-zinc-950/70 p-3 font-mono text-xs leading-relaxed text-zinc-300">
-                  {currentTurn.source_snippet}
-                </pre>
-              ) : (
-                <p className="mt-3 text-xs text-zinc-500">
-                  Expand to verify that the question is grounded in your
-                  Markdown section.
-                </p>
-              )}
+              <p className="mt-3 text-xs text-zinc-500">
+                Inspect the exact Markdown section from your notes that grounds
+                this question.
+              </p>
             </div>
           </div>
 
@@ -338,9 +377,37 @@ export default function VivaRoomPage() {
                     key={turn.id}
                     className="border-t border-zinc-800/80 pt-3 first:border-t-0 first:pt-0"
                   >
-                    <p className="text-xs font-medium text-zinc-300">
-                      Q{turn.turn_index + 1}: {turn.question}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-zinc-300">
+                        Q{turn.turn_index + 1}: {turn.question}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        {turn.prism_label && (
+                          <span
+                            className={`rounded border px-2 py-0.5 text-[10px] font-medium ${getPrismBadgeClass(turn.prism_label)}`}
+                          >
+                            {turn.prism_label}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveCitation({
+                              title: `Q${turn.turn_index + 1}`,
+                              noteTitle: session.note_title,
+                              headingPath: turn.heading_path,
+                              sourceSnippet: turn.source_snippet,
+                              question: turn.question,
+                              missedPoints: turn.missed_points,
+                              keyPoints: turn.key_points,
+                            })
+                          }
+                          className="text-[11px] text-amber-300 hover:text-amber-200"
+                        >
+                          Citation
+                        </button>
+                      </div>
+                    </div>
                     <p className="mt-1 text-xs text-zinc-500">
                       You: {turn.user_transcript}
                     </p>
@@ -356,6 +423,11 @@ export default function VivaRoomPage() {
           )}
         </div>
       )}
+
+      <CitationDrawer
+        citation={activeCitation}
+        onClose={() => setActiveCitation(null)}
+      />
     </main>
   );
 }
