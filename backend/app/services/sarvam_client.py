@@ -11,6 +11,7 @@ from sarvamai import AsyncSarvamAI
 from app.config import (
     DECISIONS_MODEL,
     LANGUAGE_CONFIG,
+    LLM_FALLBACK_MODEL,
     LLM_MODEL,
     SARVAM_API_KEY,
     SARVAM_TIMEOUT_SECONDS,
@@ -193,6 +194,41 @@ async def transcribe_audio(
     )
 
 
+async def _call_llm_json(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int,
+    context: str,
+) -> tuple[dict[str, object], str]:
+    """Call primary Sarvam LLM (sarvam-105b-conversations), falling back once to sarvam-105b."""
+    client = _get_client()
+    last_error = ""
+
+    for model_id in (LLM_MODEL, LLM_FALLBACK_MODEL):
+        try:
+            response = await client.chat.completions(
+                model=model_id,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.4,
+                max_tokens=max_tokens,
+                response_format={"type": "json_object"},
+            )
+            choices = getattr(response, "choices", None)
+            if not choices or not choices[0].message.content:
+                raise SarvamServiceError(f"{model_id} returned an empty message.")
+            parsed = _parse_json_object(choices[0].message.content, context)
+            return parsed, model_id
+        except Exception as exc:
+            last_error = f"{model_id}: {exc}"
+            logger.warning("LLM call failed while %s (%s)", context, last_error)
+
+    raise SarvamServiceError(f"Failed calling Sarvam LLM while {context} ({last_error})")
+
+
 async def generate_viva_question(
     heading_path: str,
     note_chunk: str,
@@ -200,7 +236,6 @@ async def generate_viva_question(
 ) -> GeneratedQuestion:
     """Ask Sarvam 105B Conversations to craft one spoken-friendly viva question and 3-5 key points."""
     lang_info = LANGUAGE_CONFIG.get(language, LANGUAGE_CONFIG["english"])
-    client = _get_client()
 
     system_prompt = (
         "You are a sharp, encouraging viva examiner for a student studying from their own Markdown notes. "
@@ -216,25 +251,12 @@ async def generate_viva_question(
         f"Study Note Content:\n{note_chunk[:3500]}"
     )
 
-    try:
-        response = await client.chat.completions(
-            model=LLM_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.4,
-            max_tokens=450,
-            response_format={"type": "json_object"},
-        )
-    except Exception as exc:
-        raise SarvamServiceError(f"Failed calling {LLM_MODEL}: {exc}") from exc
-
-    choices = getattr(response, "choices", None)
-    if not choices or not choices[0].message.content:
-        raise SarvamServiceError(f"{LLM_MODEL} returned an empty message.")
-
-    data = _parse_json_object(choices[0].message.content, "generating a question")
+    data, used_model = await _call_llm_json(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        max_tokens=450,
+        context="generating a question",
+    )
     question = _clean_spoken_text(str(data.get("question", "")))
     key_points = _clean_string_list(data.get("key_points"))
 
@@ -248,7 +270,7 @@ async def generate_viva_question(
     return GeneratedQuestion(
         question=question,
         key_points=key_points[:5],
-        model_used=LLM_MODEL,
+        model_used=used_model,
     )
 
 
@@ -332,7 +354,6 @@ async def generate_viva_response(
 ) -> GeneratedVivaResponse:
     """Generate concise spoken-friendly examiner feedback, missed points, and 1 grounded follow-up question."""
     lang_info = LANGUAGE_CONFIG.get(language, LANGUAGE_CONFIG["english"])
-    client = _get_client()
 
     system_prompt = (
         "You are a sharp, encouraging viva examiner coaching a student from their own Markdown study notes. "
@@ -366,25 +387,12 @@ async def generate_viva_response(
         f"{prism_block}"
     )
 
-    try:
-        response = await client.chat.completions(
-            model=LLM_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.4,
-            max_tokens=700,
-            response_format={"type": "json_object"},
-        )
-    except Exception as exc:
-        raise SarvamServiceError(f"Failed calling {LLM_MODEL}: {exc}") from exc
-
-    choices = getattr(response, "choices", None)
-    if not choices or not choices[0].message.content:
-        raise SarvamServiceError(f"{LLM_MODEL} returned an empty message.")
-
-    data = _parse_json_object(choices[0].message.content, "generating viva feedback")
+    data, used_model = await _call_llm_json(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        max_tokens=700,
+        context="generating viva feedback",
+    )
     feedback = _clean_spoken_text(str(data.get("feedback", "")))
     missed_points = _clean_string_list(data.get("missed_points"))
     followup_question = _clean_spoken_text(str(data.get("followup_question", "")))
@@ -404,7 +412,7 @@ async def generate_viva_response(
         missed_points=missed_points[:4],
         followup_question=followup_question,
         followup_key_points=followup_key_points[:5],
-        model_used=LLM_MODEL,
+        model_used=used_model,
     )
 
 

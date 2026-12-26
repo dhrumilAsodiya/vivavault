@@ -30,7 +30,7 @@ DATABASE_URL: str = os.environ.get("DATABASE_URL", "sqlite:///./vivavault.db").s
 DB_PATH: Path = _resolve_db_path(DATABASE_URL)
 
 CORS_ORIGINS: list[str] = [
-    origin.strip()
+    origin.strip().rstrip("/")
     for origin in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",")
     if origin.strip()
 ]

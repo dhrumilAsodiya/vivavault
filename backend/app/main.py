@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import (
     CORS_ORIGINS,
@@ -17,6 +19,8 @@ from app.config import (
 from app.db import init_db
 from app.routers import notes, viva
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -27,7 +31,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="VivaVault API",
-    version="0.1.0",
+    version="1.0.0",
     description="Voice-First Markdown Study Viva Coach powered by Sarvam AI.",
     lifespan=lifespan,
 )
@@ -40,8 +44,28 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled server error: %s", exc.__class__.__name__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Unexpected server error. Please try again."},
+    )
+
+
 app.include_router(notes.router)
 app.include_router(viva.router)
+
+
+@app.get("/")
+def root() -> dict[str, str]:
+    return {
+        "service": "VivaVault API",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
 
 
 @app.get("/api/health")

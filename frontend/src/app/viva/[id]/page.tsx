@@ -328,9 +328,16 @@ export default function VivaRoomPage() {
       {!loading && error && (
         <div
           role="alert"
-          className="mb-6 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200"
+          className="mb-6 flex items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200"
         >
-          {error}
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="shrink-0 rounded-md border border-red-400/30 px-2 py-0.5 text-xs text-red-100 hover:bg-red-500/20"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
