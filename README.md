@@ -140,13 +140,9 @@ Open `http://localhost:3000`.
 
 ---
 
-## Screenshots & Demo Video
-* Demo script & screenshot checklist: [`docs/demo_script.md`](docs/demo_script.md)
-* Add captured screenshots to `docs/screenshots/` and embed them here:
-  * Dashboard (`docs/screenshots/dashboard.png`)
-  * Active Viva Room with Prism bars & audio player (`docs/screenshots/viva-room.png`)
-  * Grounded Citation Drawer (`docs/screenshots/citation-drawer.png`)
-  * Report Card & Retry Weak Spots (`docs/screenshots/report-card.png`)
+## Live Demo & Video
+* Live app: https://vivavault-two.vercel.app/ (the first request may take about a minute)
+* Demo video: https://drive.google.com/file/d/1zCeqrXxBRUkMKWkiUEz2XMp2hhaa-DHc/view
 
 ---
 
@@ -158,9 +154,8 @@ Open `http://localhost:3000`.
 - [x] Visual Prism mastery breakdown (`Complete` / `Partial` / `Missed Key Concept` probability bars).
 - [x] Grounded note citations slide-over drawer showing the exact Markdown snippet and missed points.
 - [x] 5-minute viva timer, session report card, and **Retry Weak Spots** mode.
-- [ ] Batch folder upload (single `.md` upload is currently supported).
 
 ---
 
 ## Product Feedback (Hackathon Submission)
-*(Add your final observations on Saaras code-mix accuracy, Prism calibration, `sarvam-105b-conversations` latency, and Bulbul v4 Flash Gujarati/Hindi/English voices before final submission on Dec 30.)*
+Prism's label probabilities were easy to show as score bars. An end-to-end voice example in the docs, with the 30-second STT limit stated up front, would help.
