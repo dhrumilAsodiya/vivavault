@@ -1,0 +1,80 @@
+[
+  {
+    "id": "C1",
+    "expected_label": "Complete",
+    "predicted_label": "Complete",
+    "confidence": 0.9399,
+    "probabilities": {
+      "Complete": 0.9599,
+      "Partial": 0.0233,
+      "Missed Key Concept": 0.0168
+    },
+    "match": true,
+    "model": "sarvam-prism"
+  },
+  {
+    "id": "C2",
+    "expected_label": "Complete",
+    "predicted_label": "Complete",
+    "confidence": 0.9343,
+    "probabilities": {
+      "Complete": 0.9562,
+      "Partial": 0.0285,
+      "Missed Key Concept": 0.0153
+    },
+    "match": true,
+    "model": "sarvam-prism"
+  },
+  {
+    "id": "P1",
+    "expected_label": "Partial",
+    "predicted_label": "Partial",
+    "confidence": 0.8368,
+    "probabilities": {
+      "Complete": 0.0612,
+      "Partial": 0.8912,
+      "Missed Key Concept": 0.0477
+    },
+    "match": true,
+    "model": "sarvam-prism"
+  },
+  {
+    "id": "P2",
+    "expected_label": "Partial",
+    "predicted_label": "Partial",
+    "confidence": 0.689,
+    "probabilities": {
+      "Complete": 0.1744,
+      "Partial": 0.7927,
+      "Missed Key Concept": 0.0329
+    },
+    "match": true,
+    "model": "sarvam-prism"
+  },
+  {
+    "id": "M1",
+    "expected_label": "Missed Key Concept",
+    "predicted_label": "Missed Key Concept",
+    "confidence": 0.6596,
+    "probabilities": {
+      "Complete": 0.019,
+      "Partial": 0.2079,
+      "Missed Key Concept": 0.7731
+    },
+    "match": true,
+    "model": "sarvam-prism"
+  },
+  {
+    "id": "M2",
+    "expected_label": "Missed Key Concept",
+    "predicted_label": "Missed Key Concept",
+    "confidence": 0.9554,
+    "probabilities": {
+      "Complete": 0.0116,
+      "Partial": 0.0181,
+      "Missed Key Concept": 0.9703
+    },
+    "match": true,
+    "model": "sarvam-prism"
+  }
+]
